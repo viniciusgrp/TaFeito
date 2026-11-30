@@ -1,0 +1,325 @@
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Share, RefreshControl } from 'react-native';
+import { supabase } from '../../lib/supabase';
+import { COLORS } from '../../lib/constants';
+import { formatRelativeTime } from '../../lib/utils';
+import Card from '../../components/Card';
+import Avatar from '../../components/Avatar';
+import type { SpaceMember, Activity, Space } from '../../lib/types';
+
+export default function FamiliaScreen() {
+  const [space, setSpace] = useState<Space | null>(null);
+  const [members, setMembers] = useState<SpaceMember[]>([]);
+  const [weeklyRanking, setWeeklyRanking] = useState<SpaceMember[]>([]);
+  const [recentActivity, setRecentActivity] = useState<Activity[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadData = async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+
+    const { data: memberData } = await supabase
+      .from('space_members')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('joined_at', { ascending: false })
+      .limit(1)
+      .single();
+
+    if (memberData) {
+      const { data: spaceData } = await supabase
+        .from('spaces')
+        .select('*')
+        .eq('id', memberData.space_id)
+        .single();
+
+      if (spaceData) {
+        setSpace(spaceData);
+      }
+
+      const { data: membersData } = await supabase
+        .from('space_members')
+        .select('*, profile:profiles(*)')
+        .eq('space_id', memberData.space_id)
+        .order('points', { ascending: false });
+
+      if (membersData) {
+        setMembers(membersData);
+        setWeeklyRanking(membersData);
+      }
+
+      const { data: activityData } = await supabase
+        .from('activity')
+        .select('*, profile:profiles(*), task:tasks(*)')
+        .eq('space_id', memberData.space_id)
+        .order('created_at', { ascending: false })
+        .limit(10);
+
+      if (activityData) {
+        setRecentActivity(activityData);
+      }
+    }
+
+    setLoading(false);
+    setRefreshing(false);
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const handleShare = async () => {
+    if (!space) return;
+    
+    try {
+      await Share.share({
+        message: `Entre no espaço "${space.name}" no Tá Feito! Código: ${space.invite_code}`,
+      });
+    } catch (error) {
+      console.error('Error sharing:', error);
+    }
+  };
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    loadData();
+  };
+
+  if (loading) {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.loadingText}>Carregando...</Text>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+    >
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.title}>Família</Text>
+          <Text style={styles.spaceName}>{space?.name}</Text>
+        </View>
+        <TouchableOpacity style={styles.inviteButton} onPress={handleShare}>
+          <Text style={styles.inviteButtonText}>Convidar</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.membersRow}>
+        {members.map(member => (
+          <Avatar
+            key={member.user_id}
+            name={member.profile?.full_name || null}
+            color={member.profile?.avatar_color}
+            size={56}
+          />
+        ))}
+      </View>
+
+      <Card style={styles.rankingCard}>
+        <Text style={styles.cardTitle}>Ranking da semana</Text>
+        <Text style={styles.cardSubtitle}>Reinicia no domingo</Text>
+
+        <View style={styles.rankingList}>
+          {weeklyRanking.map((member, index) => (
+            <View key={member.user_id} style={styles.rankingItem}>
+              <View style={styles.rankingLeft}>
+                <Text style={styles.rankingPosition}>{index + 1}</Text>
+                <Avatar
+                  name={member.profile?.full_name || null}
+                  color={member.profile?.avatar_color}
+                  size={40}
+                />
+                <Text style={styles.rankingName}>
+                  {member.profile?.full_name?.split(' ')[0] || 'Você'}
+                </Text>
+              </View>
+              
+              <View style={styles.rankingRight}>
+                <View style={styles.progressBar}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      { width: `${Math.min((member.points / (weeklyRanking[0]?.points || 1)) * 100, 100)}%` }
+                    ]}
+                  />
+                </View>
+                <Text style={styles.rankingPoints}>{member.points} pts</Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      </Card>
+
+      <Card style={styles.activityCard}>
+        <Text style={styles.cardTitle}>Atividade recente</Text>
+
+        <View style={styles.activityList}>
+          {recentActivity.map(activity => (
+            <View key={activity.id} style={styles.activityItem}>
+              <Text style={styles.activityText}>
+                {activity.profile?.full_name?.split(' ')[0] || 'Alguém'}{' '}
+                {activity.activity_type === 'task_completed' && activity.task
+                  ? `fez ${activity.task.title.toLowerCase()}`
+                  : 'completou uma tarefa'}
+              </Text>
+              <View style={styles.activityMeta}>
+                {activity.activity_type === 'task_completed' && (
+                  <Text style={styles.activityPoints}>+10</Text>
+                )}
+                <Text style={styles.activityTime}>
+                  {formatRelativeTime(activity.created_at)}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      </Card>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  content: {
+    padding: 16,
+    paddingBottom: 32,
+  },
+  loadingText: {
+    textAlign: 'center',
+    marginTop: 48,
+    fontSize: 16,
+    color: COLORS.gray,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 16,
+  },
+  title: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    color: COLORS.ink,
+  },
+  spaceName: {
+    fontSize: 16,
+    color: COLORS.gray,
+    marginTop: 4,
+  },
+  inviteButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+  },
+  inviteButtonText: {
+    color: COLORS.primary,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  membersRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 24,
+  },
+  rankingCard: {
+    marginBottom: 24,
+  },
+  cardTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: COLORS.ink,
+    marginBottom: 4,
+  },
+  cardSubtitle: {
+    fontSize: 14,
+    color: COLORS.gray,
+    marginBottom: 16,
+  },
+  rankingList: {
+    gap: 16,
+  },
+  rankingItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  rankingLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  rankingPosition: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: COLORS.ink,
+    width: 24,
+  },
+  rankingName: {
+    fontSize: 16,
+    color: COLORS.ink,
+  },
+  rankingRight: {
+    alignItems: 'flex-end',
+    gap: 4,
+    flex: 1,
+  },
+  progressBar: {
+    width: '100%',
+    height: 8,
+    backgroundColor: COLORS.lightGray,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: COLORS.gold,
+    borderRadius: 4,
+  },
+  rankingPoints: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.ink,
+  },
+  activityCard: {
+    marginBottom: 24,
+  },
+  activityList: {
+    gap: 12,
+  },
+  activityItem: {
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.lightGray,
+  },
+  activityText: {
+    fontSize: 14,
+    color: COLORS.ink,
+    marginBottom: 4,
+  },
+  activityMeta: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  activityPoints: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.gold,
+  },
+  activityTime: {
+    fontSize: 12,
+    color: COLORS.gray,
+  },
+});
