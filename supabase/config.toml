@@ -33,12 +33,16 @@ file_size_limit = "50MiB"
 
 [auth]
 enabled = true
-site_url = "exp://localhost:8081"
-additional_redirect_urls = ["tafeito://"]
+site_url = "tafeito://auth/confirm"
+additional_redirect_urls = ["tafeito://", "tafeito://auth/confirm", "exp://localhost:8081"]
 jwt_expiry = 3600
 enable_signup = true
 
 [auth.email]
 enable_signup = true
 double_confirm_changes = true
-enable_confirmations = false
+enable_confirmations = true
+
+[auth.email.template.confirmation]
+subject = "Confirme sua conta no Tá Feito"
+content_path = "./supabase/templates/confirmation.html"

@@ -15,6 +15,7 @@ export default function EditTaskScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [task, setTask] = useState<Task | null>(null);
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
   const [type, setType] = useState<TaskType>('casa');
   const [assignedTo, setAssignedTo] = useState<string | null>(null);
   const [anyoneCanComplete, setAnyoneCanComplete] = useState(false);
@@ -53,6 +54,7 @@ export default function EditTaskScreen() {
     if (taskData) {
       setTask(taskData);
       setTitle(taskData.title);
+      setDescription(taskData.description ?? '');
       setType(taskData.type);
       setAssignedTo(taskData.assigned_to);
       setAnyoneCanComplete(taskData.anyone_can_complete);
@@ -127,6 +129,7 @@ export default function EditTaskScreen() {
         .from('tasks')
         .update({
           title: title.trim(),
+          description: description.trim() || null,
           type,
           assigned_to: anyoneCanComplete ? null : assignedTo,
           anyone_can_complete: anyoneCanComplete,
@@ -199,6 +202,16 @@ export default function EditTaskScreen() {
         value={title}
         onChangeText={setTitle}
         placeholderTextColor={COLORS.gray}
+      />
+
+      <Text style={styles.label}>Descrição</Text>
+      <TextInput
+        style={[styles.input, styles.textArea]}
+        placeholder="Detalhes opcionais"
+        value={description}
+        onChangeText={setDescription}
+        placeholderTextColor={COLORS.gray}
+        multiline
       />
 
       <Text style={styles.label}>Tipo</Text>
@@ -440,6 +453,10 @@ const styles = StyleSheet.create({
     padding: 16,
     fontSize: 16,
     color: COLORS.ink,
+  },
+  textArea: {
+    minHeight: 96,
+    textAlignVertical: 'top',
   },
   buttonGroup: {
     flexDirection: 'row',

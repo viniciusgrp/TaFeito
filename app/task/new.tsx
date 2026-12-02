@@ -13,6 +13,7 @@ import type { Profile, SpaceMember, TaskType, TaskRecurrence, TaskPriority } fro
 
 export default function NewTaskScreen() {
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
   const [type, setType] = useState<TaskType>('casa');
   const [assignedTo, setAssignedTo] = useState<string | null>(null);
   const [anyoneCanComplete, setAnyoneCanComplete] = useState(false);
@@ -116,6 +117,7 @@ export default function NewTaskScreen() {
       .insert({
         space_id: spaceId,
         title: title.trim(),
+        description: description.trim() || null,
         type,
         assigned_to: anyoneCanComplete ? null : assignedTo,
         anyone_can_complete: anyoneCanComplete,
@@ -166,6 +168,16 @@ export default function NewTaskScreen() {
         value={title}
         onChangeText={setTitle}
         placeholderTextColor={COLORS.gray}
+      />
+
+      <Text style={styles.label}>Descrição</Text>
+      <TextInput
+        style={[styles.input, styles.textArea]}
+        placeholder="Detalhes opcionais"
+        value={description}
+        onChangeText={setDescription}
+        placeholderTextColor={COLORS.gray}
+        multiline
       />
 
       <Text style={styles.label}>Tipo</Text>
@@ -393,6 +405,10 @@ const styles = StyleSheet.create({
     padding: 16,
     fontSize: 16,
     color: COLORS.ink,
+  },
+  textArea: {
+    minHeight: 96,
+    textAlignVertical: 'top',
   },
   buttonGroup: {
     flexDirection: 'row',

@@ -21,7 +21,14 @@ function RootNavigator() {
 
     const inAuthGroup = segments?.[0] === 'auth';
     const inOnboarding = segments?.[0] === 'onboarding';
-    const inTabs = segments?.[0] === '(tabs)';
+    const onEmailScreen = segments.join('/').startsWith('auth/confirm');
+
+    if (session && !session.user.email_confirmed_at) {
+      if (!onEmailScreen) {
+        router.replace({ pathname: '/auth/confirmar', params: { email: session.user.email ?? '' } });
+      }
+      return;
+    }
 
     if (!session && !inAuthGroup) {
       router.replace('/auth/login');

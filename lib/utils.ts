@@ -1,5 +1,12 @@
 import { format, formatDistanceToNow, isToday, isBefore, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+import type { TaskPriority } from './types';
+
+export function priorityLabel(priority: TaskPriority) {
+  if (priority === 'baixa') return 'Baixa';
+  if (priority === 'alta') return 'Alta';
+  return 'Média';
+}
 
 export function formatDate(date: string | Date): string {
   const d = typeof date === 'string' ? parseISO(date) : date;

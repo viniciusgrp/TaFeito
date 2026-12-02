@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <body style="margin:0;padding:0;background:#F7F3EC;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F7F3EC;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:480px;background:#FFFFFF;border-radius:24px;padding:32px 28px;">
+            <tr>
+              <td align="center" style="font-family:Georgia, 'Times New Roman', serif;font-size:28px;line-height:34px;color:#1C1917;font-weight:700;padding-bottom:8px;">
+                Tá Feito
+              </td>
+            </tr>
+            <tr>
+              <td align="center" style="font-family:Arial, Helvetica, sans-serif;font-size:16px;line-height:24px;color:#6B7280;padding-bottom:24px;">
+                Confirme seu e-mail para usar a conta.
+              </td>
+            </tr>
+            <tr>
+              <td align="center" style="font-family:Arial, Helvetica, sans-serif;font-size:16px;line-height:24px;color:#1C1917;padding-bottom:28px;">
+                Olá. Sua conta em {{ .Email }} ainda não está ativa. Toque no botão para abrir o aplicativo e confirmar.
+              </td>
+            </tr>
+            <tr>
+              <td align="center" style="padding-bottom:20px;">
+                <a href="tafeito://auth/confirm?token_hash={{ .TokenHash }}&amp;type=email" style="display:inline-block;background:#E25B45;color:#FFFFFF;font-family:Arial, Helvetica, sans-serif;font-size:16px;font-weight:700;text-decoration:none;padding:16px 28px;border-radius:16px;">
+                  Abrir o app e confirmar
+                </a>
+              </td>
+            </tr>
+            <tr>
+              <td align="center" style="font-family:Arial, Helvetica, sans-serif;font-size:14px;line-height:22px;color:#6B7280;">
+                Se o botão não abrir o aplicativo, use este link no navegador:<br />
+                <a href="{{ .ConfirmationURL }}" style="color:#E25B45;font-weight:700;">Confirmar no navegador</a>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

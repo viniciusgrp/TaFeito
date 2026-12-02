@@ -189,6 +189,7 @@ export default function TaskDetailScreen() {
       </View>
 
       <Text style={styles.title}>{task.title}</Text>
+      {task.description ? <Text style={styles.description}>{task.description}</Text> : null}
 
       <View style={styles.badges}>
         <View style={[styles.badge, task.status === 'completed' && styles.completedBadge]}>
@@ -344,6 +345,12 @@ const styles = StyleSheet.create({
     fontSize: 32,
     fontWeight: 'bold',
     color: COLORS.ink,
+    marginBottom: 8,
+  },
+  description: {
+    fontSize: 16,
+    lineHeight: 24,
+    color: COLORS.gray,
     marginBottom: 16,
   },
   badges: {

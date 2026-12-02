@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Share, RefreshControl } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { sessionUserId, supabase } from '../../lib/supabase';
 import { COLORS } from '../../lib/constants';
 import { formatRelativeTime } from '../../lib/utils';
+import { saoPauloWeekRange } from '../../lib/points';
 import Card from '../../components/Card';
 import Avatar from '../../components/Avatar';
 import type { SpaceMember, Activity, Space } from '../../lib/types';
@@ -13,8 +14,10 @@ export default function FamiliaScreen() {
   const [members, setMembers] = useState<SpaceMember[]>([]);
   const [weeklyRanking, setWeeklyRanking] = useState<SpaceMember[]>([]);
   const [recentActivity, setRecentActivity] = useState<Activity[]>([]);
+  const [weekPoints, setWeekPoints] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const router = useRouter();
 
   const loadData = useCallback(async () => {
     const userId = await sessionUserId();
@@ -33,7 +36,8 @@ export default function FamiliaScreen() {
       .single();
 
     if (memberData) {
-      const [spaceResult, membersResult, activityResult] = await Promise.all([
+      const range = saoPauloWeekRange();
+      const [spaceResult, membersResult, activityResult, scoresResult] = await Promise.all([
         supabase.from('spaces').select('*').eq('id', memberData.space_id).single(),
         supabase
           .from('space_members')
@@ -46,12 +50,26 @@ export default function FamiliaScreen() {
           .eq('space_id', memberData.space_id)
           .order('created_at', { ascending: false })
           .limit(10),
+        supabase
+          .from('task_completions')
+          .select('completed_by, points_awarded, task:tasks(type)')
+          .eq('space_id', memberData.space_id)
+          .gte('completed_at', range.start)
+          .lt('completed_at', range.end),
       ]);
+
+      const totals: Record<string, number> = {};
+      for (const row of scoresResult.data ?? []) {
+        const task = Array.isArray(row.task) ? row.task[0] : row.task;
+        if (task?.type === 'pessoal') continue;
+        totals[row.completed_by] = (totals[row.completed_by] ?? 0) + row.points_awarded;
+      }
+      setWeekPoints(totals);
 
       if (spaceResult.data) setSpace(spaceResult.data);
       if (membersResult.data) {
         setMembers(membersResult.data);
-        setWeeklyRanking(membersResult.data);
+        setWeeklyRanking([...membersResult.data].sort((a, b) => (totals[b.user_id] ?? 0) - (totals[a.user_id] ?? 0)));
       }
       if (activityResult.data) setRecentActivity(activityResult.data);
     }
@@ -124,7 +142,10 @@ export default function FamiliaScreen() {
         <Text style={styles.cardSubtitle}>Reinicia no domingo</Text>
 
         <View style={styles.rankingList}>
-          {weeklyRanking.map((member, index) => (
+          {weeklyRanking.map((member, index) => {
+            const points = weekPoints[member.user_id] ?? 0;
+            const top = weekPoints[weeklyRanking[0]?.user_id] || 1;
+            return (
             <View key={member.user_id} style={styles.rankingItem}>
               <View style={styles.rankingLeft}>
                 <Text style={styles.rankingPosition}>{index + 1}</Text>
@@ -134,9 +155,11 @@ export default function FamiliaScreen() {
                   avatarPath={member.profile?.avatar_path}
                   size={40}
                 />
-                <Text style={styles.rankingName}>
-                  {member.profile?.full_name?.split(' ')[0] || 'Você'}
-                </Text>
+                <TouchableOpacity onPress={() => router.push(`/ranking/${member.user_id}`)}>
+                  <Text style={styles.rankingName}>
+                    {member.profile?.full_name?.split(' ')[0] || 'Você'}
+                  </Text>
+                </TouchableOpacity>
               </View>
               
               <View style={styles.rankingRight}>
@@ -144,14 +167,15 @@ export default function FamiliaScreen() {
                   <View
                     style={[
                       styles.progressFill,
-                      { width: `${Math.min((member.points / (weeklyRanking[0]?.points || 1)) * 100, 100)}%` }
+                      { width: `${Math.min((points / top) * 100, 100)}%` }
                     ]}
                   />
                 </View>
-                <Text style={styles.rankingPoints}>{member.points} pts</Text>
+                <Text style={styles.rankingPoints}>{points} pts</Text>
               </View>
             </View>
-          ))}
+            );
+          })}
         </View>
       </Card>
 
@@ -267,7 +291,8 @@ const styles = StyleSheet.create({
   },
   rankingName: {
     fontSize: 16,
-    color: COLORS.ink,
+    color: COLORS.primary,
+    fontWeight: '600',
   },
   rankingRight: {
     alignItems: 'flex-end',

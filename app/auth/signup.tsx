@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, StyleSheet, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { useRouter, Link } from 'expo-router';
+import * as Linking from 'expo-linking';
 import { supabase } from '../../lib/supabase';
 import { COLORS, AVATAR_COLORS } from '../../lib/constants';
 import Button from '../../components/Button';
@@ -25,12 +26,21 @@ export default function SignupScreen() {
     const { data: authData, error: authError } = await supabase.auth.signUp({
       email: email.trim(),
       password,
-      options: { data: { full_name: fullName.trim() } },
+      options: {
+        data: { full_name: fullName.trim() },
+        emailRedirectTo: Linking.createURL('auth/confirm'),
+      },
     });
 
     if (authError) {
       setLoading(false);
       Alert.alert('Erro ao criar conta', authError.message);
+      return;
+    }
+
+    if (!authData.session?.user.email_confirmed_at) {
+      setLoading(false);
+      router.replace({ pathname: '/auth/confirmar', params: { email: email.trim() } });
       return;
     }
 

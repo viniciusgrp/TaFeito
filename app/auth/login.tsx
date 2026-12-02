@@ -27,7 +27,18 @@ export default function LoginScreen() {
     setLoading(false);
 
     if (error) {
-      Alert.alert('Erro ao entrar', error.message);
+      const raw = `${error.message} ${'code' in error ? error.code : ''}`.toLowerCase();
+      if (raw.includes('not confirmed') || raw.includes('email_not_confirmed') || raw.includes('não confirm')) {
+        Alert.alert('Confirme seu e-mail', 'Você precisa confirmar o e-mail para usar a conta.', [
+          { text: 'Agora não', style: 'cancel' },
+          {
+            text: 'Ver instruções',
+            onPress: () => router.push({ pathname: '/auth/confirmar', params: { email: email.trim() } }),
+          },
+        ]);
+      } else {
+        Alert.alert('Erro ao entrar', error.message);
+      }
     } else {
       router.replace('/(tabs)');
     }

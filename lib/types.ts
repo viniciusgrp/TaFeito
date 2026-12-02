@@ -37,6 +37,7 @@ export interface SpaceMember {
   user_id: string;
   role: SpaceRole;
   points: number;
+  personal_points: number;
   current_streak: number;
   longest_streak: number;
   last_completion_date: string | null;
@@ -48,6 +49,7 @@ export interface Task {
   id: string;
   space_id: string;
   title: string;
+  description: string | null;
   type: TaskType;
   assigned_to: string | null;
   anyone_can_complete: boolean;
@@ -96,6 +98,7 @@ export interface Activity {
 }
 
 export type RewardLimitPeriod = 'nenhum' | 'semana' | 'mes';
+export type RewardScope = 'familia' | 'pessoal';
 
 export interface Reward {
   id: string;
@@ -103,6 +106,7 @@ export interface Reward {
   title: string;
   description: string | null;
   cost: number;
+  reward_scope: RewardScope;
   max_redemptions: number | null;
   period_limit: number | null;
   limit_period: RewardLimitPeriod;

@@ -5,13 +5,18 @@ import { COLORS } from '../../lib/constants';
 import { formatRelativeTime } from '../../lib/utils';
 import Card from '../../components/Card';
 import Button from '../../components/Button';
-import type { Reward, Redemption, RewardLimitPeriod } from '../../lib/types';
+import type { Reward, Redemption, RewardLimitPeriod, RewardScope } from '../../lib/types';
 
 export default function LojaScreen() {
   const [rewards, setRewards] = useState<Reward[]>([]);
   const [redemptions, setRedemptions] = useState<Redemption[]>([]);
   const [userPoints, setUserPoints] = useState(0);
+  const [personalPoints, setPersonalPoints] = useState(0);
+  const [ownerId, setOwnerId] = useState<string | null>(null);
   const [spaceId, setSpaceId] = useState<string | null>(null);
+  const [shop, setShop] = useState<RewardScope>('familia');
+  const [rewardScope, setRewardScope] = useState<RewardScope>('familia');
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -36,7 +41,7 @@ export default function LojaScreen() {
 
     const { data: memberData } = await supabase
       .from('space_members')
-      .select('points, space_id')
+      .select('points, personal_points, space_id')
       .eq('user_id', currentUserId)
       .order('joined_at', { ascending: false })
       .limit(1)
@@ -44,9 +49,10 @@ export default function LojaScreen() {
 
     if (memberData) {
       setUserPoints(memberData.points);
+      setPersonalPoints(memberData.personal_points ?? 0);
       setSpaceId(memberData.space_id);
 
-      const [rewardsResult, redemptionsResult, usageResult] = await Promise.all([
+      const [rewardsResult, redemptionsResult, usageResult, spaceResult] = await Promise.all([
         supabase
           .from('rewards')
           .select('*')
@@ -63,9 +69,11 @@ export default function LojaScreen() {
           .from('redemptions')
           .select('reward_id, redeemed_by, redeemed_at')
           .eq('space_id', memberData.space_id),
+        supabase.from('spaces').select('owner_id').eq('id', memberData.space_id).single(),
       ]);
 
       if (rewardsResult.data) setRewards(rewardsResult.data);
+      setOwnerId(spaceResult.data?.owner_id ?? null);
       if (redemptionsResult.data) setRedemptions(redemptionsResult.data);
       setUsage(usageResult.data ?? []);
     }
@@ -115,7 +123,31 @@ export default function LojaScreen() {
     return parts.join(' · ');
   };
 
-  const handleCreate = async () => {
+  const resetForm = () => {
+    setTitle('');
+    setDescription('');
+    setCost('');
+    setMaxRedemptions('');
+    setLimitPeriod('nenhum');
+    setPeriodLimit('1');
+    setRewardScope(shop);
+    setEditingId(null);
+    setShowForm(false);
+  };
+
+  const startEdit = (reward: Reward) => {
+    setEditingId(reward.id);
+    setTitle(reward.title);
+    setDescription(reward.description ?? '');
+    setCost(String(reward.cost));
+    setMaxRedemptions(reward.max_redemptions == null ? '' : String(reward.max_redemptions));
+    setLimitPeriod(reward.limit_period);
+    setPeriodLimit(String(reward.period_limit ?? 1));
+    setRewardScope(reward.reward_scope ?? 'familia');
+    setShowForm(true);
+  };
+
+  const handleSave = async () => {
     const points = Number(cost.replace(',', '.'));
     if (!title.trim() || !Number.isFinite(points) || points < 1) {
       Alert.alert('Falta alguma coisa', 'Coloque o nome e um custo de pelo menos 1 ponto.');
@@ -133,32 +165,48 @@ export default function LojaScreen() {
     }
     if (!spaceId || !userId) return;
 
-    setSaving(true);
-    const { error } = await supabase.from('rewards').insert({
-      space_id: spaceId,
+    const payload = {
       title: title.trim(),
       description: description.trim() || null,
       cost: Math.round(points),
       max_redemptions: totalLimit,
       limit_period: limitPeriod,
       period_limit: limitPeriod === 'nenhum' ? null : perPeriod,
-      created_by: userId,
-    });
+      reward_scope: rewardScope,
+    };
+
+    setSaving(true);
+    const { error } = editingId
+      ? await supabase.from('rewards').update(payload).eq('id', editingId)
+      : await supabase.from('rewards').insert({ ...payload, space_id: spaceId, created_by: userId });
     setSaving(false);
 
     if (error) {
-      Alert.alert('Erro', error.message || 'Não foi possível cadastrar a recompensa');
+      Alert.alert('Erro', error.message || 'Não foi possível salvar a recompensa');
       return;
     }
 
-    setTitle('');
-    setDescription('');
-    setCost('');
-    setMaxRedemptions('');
-    setLimitPeriod('nenhum');
-    setPeriodLimit('1');
-    setShowForm(false);
+    resetForm();
     loadData();
+  };
+
+  const handleDelete = (reward: Reward) => {
+    Alert.alert('Excluir recompensa', `Excluir "${reward.title}"? Os resgates antigos continuam no histórico.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Excluir',
+        style: 'destructive',
+        onPress: async () => {
+          const { error } = await supabase.from('rewards').update({ is_active: false }).eq('id', reward.id);
+          if (error) {
+            Alert.alert('Erro', error.message || 'Não foi possível excluir a recompensa');
+            return;
+          }
+          if (editingId === reward.id) resetForm();
+          loadData();
+        },
+      },
+    ]);
   };
 
   const handleRedeem = async (reward: Reward) => {
@@ -176,8 +224,14 @@ export default function LojaScreen() {
       );
       return;
     }
-    if (userPoints < reward.cost) {
-      Alert.alert('Pontos insuficientes', 'Você não tem pontos suficientes para resgatar esta recompensa.');
+    const balance = (reward.reward_scope ?? 'familia') === 'pessoal' ? personalPoints : userPoints;
+    if (balance < reward.cost) {
+      Alert.alert(
+        'Pontos insuficientes',
+        (reward.reward_scope ?? 'familia') === 'pessoal'
+          ? 'Você não tem pontos pessoais suficientes.'
+          : 'Você não tem pontos da família suficientes.'
+      );
       return;
     }
 
@@ -231,14 +285,14 @@ export default function LojaScreen() {
       <Card style={styles.pointsCard}>
         <Text style={styles.pointsIcon}>🪙</Text>
         <View style={styles.pointsInfo}>
-          <Text style={styles.pointsValue}>{userPoints} pts</Text>
-          <Text style={styles.pointsLabel}>seus pontos</Text>
+          <Text style={styles.pointsValue}>{userPoints} pts família</Text>
+          <Text style={styles.pointsLabel}>{personalPoints} pts pessoal</Text>
         </View>
       </Card>
 
       {showForm ? (
         <Card style={styles.formCard}>
-          <Text style={styles.sectionTitle}>Nova recompensa</Text>
+          <Text style={styles.sectionTitle}>{editingId ? 'Editar recompensa' : 'Nova recompensa'}</Text>
           <TextInput
             style={styles.input}
             placeholder="Nome (ex: Escolher o filme)"
@@ -269,6 +323,21 @@ export default function LojaScreen() {
             onChangeText={setMaxRedemptions}
             keyboardType="number-pad"
           />
+          <Text style={styles.fieldLabel}>Quem usa os pontos</Text>
+          <View style={styles.choiceRow}>
+            {([
+              ['familia', 'Família'],
+              ['pessoal', 'Pessoal'],
+            ] as const).map(([value, label]) => (
+              <TouchableOpacity
+                key={value}
+                style={[styles.choice, rewardScope === value && styles.choiceActive]}
+                onPress={() => setRewardScope(value)}
+              >
+                <Text style={[styles.choiceText, rewardScope === value && styles.choiceTextActive]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
           <Text style={styles.fieldLabel}>Limite por pessoa</Text>
           <View style={styles.choiceRow}>
             {([
@@ -295,29 +364,50 @@ export default function LojaScreen() {
               keyboardType="number-pad"
             />
           )}
-          <Button title="Cadastrar" onPress={handleCreate} loading={saving} />
-          <TouchableOpacity onPress={() => setShowForm(false)} style={styles.cancelButton}>
+          <Button title={editingId ? 'Salvar' : 'Cadastrar'} onPress={handleSave} loading={saving} />
+          <TouchableOpacity onPress={resetForm} style={styles.cancelButton}>
             <Text style={styles.cancelText}>Cancelar</Text>
           </TouchableOpacity>
         </Card>
       ) : (
         <Button
           title="Nova recompensa"
-          onPress={() => setShowForm(true)}
+          onPress={() => {
+            setEditingId(null);
+            setRewardScope(shop);
+            setShowForm(true);
+          }}
           variant="outline"
           style={styles.createButton}
         />
       )}
 
-      <Text style={styles.sectionTitle}>Disponíveis</Text>
-      {rewards.length === 0 ? (
+      <View style={styles.choiceRow}>
+        {([
+          ['familia', 'Família'],
+          ['pessoal', 'Pessoal'],
+        ] as const).map(([value, label]) => (
+          <TouchableOpacity
+            key={value}
+            style={[styles.choice, styles.shopChoice, shop === value && styles.choiceActive]}
+            onPress={() => setShop(value)}
+          >
+            <Text style={[styles.choiceText, shop === value && styles.choiceTextActive]}>{label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      <Text style={styles.sectionTitle}>{shop === 'familia' ? 'Da família' : 'Pessoais'}</Text>
+      {rewards.filter(reward => (reward.reward_scope ?? 'familia') === shop).length === 0 ? (
         <Card style={styles.emptyCard}>
           <Text style={styles.emptyText}>Nenhuma recompensa disponível ainda</Text>
         </Card>
       ) : (
-        rewards.map(reward => {
+        rewards.filter(reward => (reward.reward_scope ?? 'familia') === shop).map(reward => {
           const { blockedByStock, blockedByPeriod } = rewardUsage(reward);
-          const canRedeem = userPoints >= reward.cost && !blockedByStock && !blockedByPeriod;
+          const balance = (reward.reward_scope ?? 'familia') === 'pessoal' ? personalPoints : userPoints;
+          const canRedeem = balance >= reward.cost && !blockedByStock && !blockedByPeriod;
+          const canManage = !!userId && (reward.created_by === userId || ownerId === userId);
           const note = limitLabel(reward);
           return (
           <Card key={reward.id} style={styles.rewardCard}>
@@ -329,6 +419,16 @@ export default function LojaScreen() {
               <Text style={styles.rewardCost}>{reward.cost} pts</Text>
               {note ? <Text style={styles.rewardLimit}>{note}</Text> : null}
             </View>
+            {canManage ? (
+              <View style={styles.manageRow}>
+                <TouchableOpacity onPress={() => startEdit(reward)}>
+                  <Text style={styles.manageText}>Editar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => handleDelete(reward)}>
+                  <Text style={styles.deleteText}>Excluir</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
             <Button
               title={blockedByStock ? 'Esgotada' : blockedByPeriod ? 'Limite atingido' : 'Resgatar'}
               onPress={() => handleRedeem(reward)}
@@ -476,6 +576,9 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 12,
   },
+  shopChoice: {
+    backgroundColor: COLORS.white,
+  },
   choice: {
     flex: 1,
     backgroundColor: COLORS.background,
@@ -495,6 +598,21 @@ const styles = StyleSheet.create({
   },
   choiceTextActive: {
     color: COLORS.white,
+  },
+  manageRow: {
+    flexDirection: 'row',
+    gap: 16,
+    marginBottom: 12,
+  },
+  manageText: {
+    color: COLORS.primary,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  deleteText: {
+    color: COLORS.gray,
+    fontSize: 14,
+    fontWeight: '700',
   },
   redeemButton: {
     paddingVertical: 12,

@@ -33,3 +33,9 @@ export function startOfWeekSaoPauloIso(now = new Date()): string {
   const sundayUtc = Date.UTC(year, month - 1, day - (dayIndex[weekday] ?? 0));
   return new Date(sundayUtc + 3 * 60 * 60 * 1000).toISOString();
 }
+
+export function saoPauloWeekRange(now = new Date()) {
+  const start = startOfWeekSaoPauloIso(now);
+  const end = new Date(new Date(start).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  return { start, end };
+}

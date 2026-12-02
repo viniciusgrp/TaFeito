@@ -261,7 +261,7 @@ export default function PerfilScreen() {
   const isOwner = space?.owner_id === userId;
   const { evaluated, last, next } = evaluateAchievements({
     streak: spaceMember?.longest_streak || 0,
-    points: spaceMember?.points || 0,
+    points: (spaceMember?.points || 0) + (spaceMember?.personal_points || 0),
     completions: completionStats.total,
     onTime: completionStats.onTime,
     photos: completionStats.photos,
@@ -305,7 +305,8 @@ export default function PerfilScreen() {
           <View style={styles.stat}>
             <Text style={styles.statIcon}>🪙</Text>
             <View>
-              <Text style={styles.statValue}>{spaceMember?.points || 0} pts</Text>
+              <Text style={styles.statValue}>{spaceMember?.points || 0} fam.</Text>
+              <Text style={styles.statLabel}>{spaceMember?.personal_points || 0} pessoal</Text>
             </View>
           </View>
           <View style={styles.stat}>
