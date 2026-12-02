@@ -39,3 +39,42 @@ export function getInitials(name: string | null): string {
 export function generateInviteCode(): string {
   return Math.random().toString(36).substring(2, 8).toUpperCase();
 }
+
+export function saoPauloDayRange(dayOffset = 0, now = new Date()) {
+  const dateParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const year = Number(dateParts.find(part => part.type === 'year')?.value);
+  const month = Number(dateParts.find(part => part.type === 'month')?.value);
+  const day = Number(dateParts.find(part => part.type === 'day')?.value);
+  const startMs = Date.UTC(year, month - 1, day + dayOffset) + 3 * 60 * 60 * 1000;
+  const endMs = Date.UTC(year, month - 1, day + dayOffset + 1) + 3 * 60 * 60 * 1000;
+  return {
+    start: new Date(startMs).toISOString(),
+    end: new Date(endMs).toISOString(),
+  };
+}
+
+export function isOnSaoPauloDay(date: string | null, dayOffset: number) {
+  if (!date) return false;
+  const { start, end } = saoPauloDayRange(dayOffset);
+  const time = new Date(date).getTime();
+  return time >= new Date(start).getTime() && time < new Date(end).getTime();
+}
+
+export function saoPauloDayLabel(dayOffset: number) {
+  if (dayOffset === 0) return 'Hoje';
+  if (dayOffset === -1) return 'Ontem';
+  if (dayOffset === 1) return 'Amanhã';
+  const { start } = saoPauloDayRange(dayOffset);
+  const label = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  }).format(new Date(start));
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}

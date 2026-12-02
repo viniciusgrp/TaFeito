@@ -2,10 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, StyleSheet, ScrollView, TouchableOpacity, Switch, Platform, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { supabase } from '../../../lib/supabase';
-import { COLORS } from '../../../lib/constants';
+import { sessionUserId, supabase } from '../../../lib/supabase';
+import { COLORS, POINTS } from '../../../lib/constants';
+import { parseCustomPoints } from '../../../lib/points';
+import { recurrenceFields } from '../../../lib/recurrence';
 import Button from '../../../components/Button';
 import Avatar from '../../../components/Avatar';
+import { useTopPadding } from '../../../components/useTopPadding';
 import type { Profile, SpaceMember, TaskType, TaskRecurrence, TaskPriority, Task } from '../../../lib/types';
 
 export default function EditTaskScreen() {
@@ -20,7 +23,10 @@ export default function EditTaskScreen() {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [recurrence, setRecurrence] = useState<TaskRecurrence>('nao_repete');
+  const [repeatDays, setRepeatDays] = useState('2');
   const [priority, setPriority] = useState<TaskPriority>('media');
+  const [customPoints, setCustomPoints] = useState('');
+  const [levelPoints, setLevelPoints] = useState(POINTS);
   const [reminderEnabled, setReminderEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -28,6 +34,7 @@ export default function EditTaskScreen() {
   const [currentUserId, setCurrentUserId] = useState<string>('');
   
   const router = useRouter();
+  const topPadding = useTopPadding(12);
 
   useEffect(() => {
     loadTask();
@@ -36,16 +43,12 @@ export default function EditTaskScreen() {
   const loadTask = async () => {
     if (!id) return;
 
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-
-    setCurrentUserId(user.id);
-
-    const { data: taskData } = await supabase
-      .from('tasks')
-      .select('*')
-      .eq('id', id)
-      .single();
+    const [userId, taskResult] = await Promise.all([
+      sessionUserId(),
+      supabase.from('tasks').select('*').eq('id', id).single(),
+    ]);
+    if (userId) setCurrentUserId(userId);
+    const taskData = taskResult.data;
 
     if (taskData) {
       setTask(taskData);
@@ -61,16 +64,34 @@ export default function EditTaskScreen() {
       }
       
       setRecurrence(taskData.recurrence);
+      setRepeatDays(taskData.recurrence_interval ? String(taskData.recurrence_interval) : '2');
       setPriority(taskData.priority);
+      setCustomPoints(taskData.custom_points ? String(taskData.custom_points) : '');
       setReminderEnabled(taskData.reminder_enabled);
 
-      const { data: members } = await supabase
-        .from('space_members')
-        .select('*, profile:profiles(*)')
-        .eq('space_id', taskData.space_id);
+      const [membersResult, spaceResult] = await Promise.all([
+        supabase
+          .from('space_members')
+          .select('*, profile:profiles(*)')
+          .eq('space_id', taskData.space_id),
+        supabase
+          .from('spaces')
+          .select('points_baixa, points_media, points_alta')
+          .eq('id', taskData.space_id)
+          .single(),
+      ]);
 
-      if (members) {
-        setSpaceMembers(members);
+      if (membersResult.data) {
+        setSpaceMembers(membersResult.data);
+      }
+
+      if (spaceResult.data) {
+        setLevelPoints({
+          baixa: spaceResult.data.points_baixa,
+          media: spaceResult.data.points_media,
+          alta: spaceResult.data.points_alta,
+          onTimeBonus: POINTS.onTimeBonus,
+        });
       }
     }
 
@@ -85,34 +106,74 @@ export default function EditTaskScreen() {
 
     if (!task) return;
 
-    setSaving(true);
-
-    const combinedDateTime = new Date(dueDate);
-    combinedDateTime.setHours(dueTime.getHours(), dueTime.getMinutes());
-
-    const { error } = await supabase
-      .from('tasks')
-      .update({
-        title: title.trim(),
-        type,
-        assigned_to: anyoneCanComplete ? null : assignedTo,
-        anyone_can_complete: anyoneCanComplete,
-        due_date: combinedDateTime.toISOString(),
-        recurrence,
-        priority,
-        reminder_enabled: reminderEnabled,
-        reminder_time: reminderEnabled ? dueTime.toTimeString().split(' ')[0] : null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', task.id);
-
-    setSaving(false);
-
-    if (error) {
-      Alert.alert('Erro', 'Não foi possível atualizar a tarefa');
-    } else {
-      router.back();
+    const parsedPoints = parseCustomPoints(customPoints);
+    if (parsedPoints === 'invalid') {
+      Alert.alert('Pontos inválidos', 'Use um número inteiro maior que zero, ou deixe em branco');
+      return;
     }
+
+    const schedule = recurrenceFields(recurrence, repeatDays);
+    if (!schedule) {
+      Alert.alert('Repetição inválida', 'Informe de 1 a 365 dias');
+      return;
+    }
+
+    const save = async (replaceFollowing: boolean) => {
+      setSaving(true);
+      const combinedDateTime = new Date(dueDate);
+      combinedDateTime.setHours(dueTime.getHours(), dueTime.getMinutes());
+
+      const { error } = await supabase
+        .from('tasks')
+        .update({
+          title: title.trim(),
+          type,
+          assigned_to: anyoneCanComplete ? null : assignedTo,
+          anyone_can_complete: anyoneCanComplete,
+          due_date: combinedDateTime.toISOString(),
+          recurrence: schedule.recurrence,
+          recurrence_interval: schedule.recurrence_interval,
+          priority,
+          custom_points: parsedPoints,
+          reminder_enabled: reminderEnabled,
+          reminder_time: reminderEnabled ? dueTime.toTimeString().split(' ')[0] : null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', task.id);
+
+      if (error) {
+        setSaving(false);
+        Alert.alert('Erro', 'Não foi possível atualizar a tarefa');
+        return;
+      }
+
+      if (schedule.recurrence !== 'nao_repete' && (replaceFollowing || (task.recurrence === 'nao_repete' && !task.parent_task_id))) {
+        const { error: repeatError } = await supabase.rpc('materialize_task_occurrences', {
+          p_task_id: task.id,
+          p_replace_following: replaceFollowing,
+        });
+        if (repeatError) {
+          setSaving(false);
+          Alert.alert('Erro', 'A tarefa foi salva, mas a repetição não foi atualizada');
+          return;
+        }
+      }
+
+      setSaving(false);
+      router.back();
+    };
+
+    const repeats = task.recurrence !== 'nao_repete' || task.parent_task_id || schedule.recurrence !== 'nao_repete';
+    if (!repeats) {
+      save(false);
+      return;
+    }
+
+    Alert.alert('Salvar repetição', 'Aplicar a alteração em quais dias?', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Só esta', onPress: () => save(false) },
+      { text: 'Esta e as próximas', onPress: () => save(true) },
+    ]);
   };
 
   if (loading || !task) {
@@ -124,7 +185,7 @@ export default function EditTaskScreen() {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingTop: topPadding }]}>
       <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
         <Text style={styles.backText}>← Cancelar</Text>
       </TouchableOpacity>
@@ -177,6 +238,7 @@ export default function EditTaskScreen() {
               <Avatar
                 name={member.profile?.full_name || null}
                 color={member.profile?.avatar_color}
+                avatarPath={member.profile?.avatar_path}
                 size={48}
               />
               <Text style={styles.avatarLabel}>
@@ -239,32 +301,35 @@ export default function EditTaskScreen() {
       )}
 
       <Text style={styles.label}>Recorrência</Text>
-      <View style={styles.buttonGroup}>
-        <TouchableOpacity
-          style={[styles.choiceButton, recurrence === 'nao_repete' && styles.choiceButtonActive]}
-          onPress={() => setRecurrence('nao_repete')}
-        >
-          <Text style={[styles.choiceButtonText, recurrence === 'nao_repete' && styles.choiceButtonTextActive]}>
-            Não repete
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.choiceButton, recurrence === 'diaria' && styles.choiceButtonActive]}
-          onPress={() => setRecurrence('diaria')}
-        >
-          <Text style={[styles.choiceButtonText, recurrence === 'diaria' && styles.choiceButtonTextActive]}>
-            Diária
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.choiceButton, recurrence === 'semanal' && styles.choiceButtonActive]}
-          onPress={() => setRecurrence('semanal')}
-        >
-          <Text style={[styles.choiceButtonText, recurrence === 'semanal' && styles.choiceButtonTextActive]}>
-            Semanal
-          </Text>
-        </TouchableOpacity>
+      <View style={styles.recurrenceGroup}>
+        {([
+          ['nao_repete', 'Não repete'],
+          ['diaria', 'Diária'],
+          ['semanal', 'Semanal'],
+          ['mensal', 'Mensal'],
+          ['personalizada', 'A cada'],
+        ] as const).map(([value, label]) => (
+          <TouchableOpacity
+            key={value}
+            style={[styles.recurrenceChip, recurrence === value && styles.choiceButtonActive]}
+            onPress={() => setRecurrence(value)}
+          >
+            <Text style={[styles.choiceButtonText, recurrence === value && styles.choiceButtonTextActive]}>
+              {label}
+            </Text>
+          </TouchableOpacity>
+        ))}
       </View>
+      {recurrence === 'personalizada' ? (
+        <TextInput
+          style={styles.input}
+          placeholder="Quantos dias entre uma e outra"
+          value={repeatDays}
+          onChangeText={setRepeatDays}
+          keyboardType="number-pad"
+          placeholderTextColor={COLORS.gray}
+        />
+      ) : null}
 
       <Text style={styles.label}>Prioridade</Text>
       <View style={styles.buttonGroup}>
@@ -293,6 +358,20 @@ export default function EditTaskScreen() {
           </Text>
         </TouchableOpacity>
       </View>
+
+      <Text style={styles.hint}>
+        Baixa {levelPoints.baixa} · Média {levelPoints.media} · Alta {levelPoints.alta}. No prazo, +{levelPoints.onTimeBonus}.
+      </Text>
+
+      <Text style={styles.label}>Pontos personalizados</Text>
+      <TextInput
+        style={styles.input}
+        placeholder="Opcional — substitui o valor do nível"
+        value={customPoints}
+        onChangeText={setCustomPoints}
+        keyboardType="number-pad"
+        placeholderTextColor={COLORS.gray}
+      />
 
       <View style={styles.switchRow}>
         <Text style={styles.label}>Lembrete</Text>
@@ -350,6 +429,11 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     marginTop: 16,
   },
+  hint: {
+    fontSize: 13,
+    color: COLORS.gray,
+    marginTop: 8,
+  },
   input: {
     backgroundColor: COLORS.white,
     borderRadius: 16,
@@ -360,6 +444,17 @@ const styles = StyleSheet.create({
   buttonGroup: {
     flexDirection: 'row',
     gap: 12,
+  },
+  recurrenceGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  recurrenceChip: {
+    backgroundColor: COLORS.white,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
   },
   choiceButton: {
     flex: 1,

@@ -4,12 +4,14 @@ import { useRouter, Link } from 'expo-router';
 import { supabase } from '../../lib/supabase';
 import { COLORS } from '../../lib/constants';
 import Button from '../../components/Button';
+import { useTopPadding } from '../../components/useTopPadding';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const topPadding = useTopPadding(12);
 
   const handleLogin = async () => {
     if (!email || !password) {
@@ -36,7 +38,7 @@ export default function LoginScreen() {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingTop: topPadding }]}>
         <View style={styles.content}>
           <View style={styles.header}>
             <Text style={styles.emoji}>✅</Text>

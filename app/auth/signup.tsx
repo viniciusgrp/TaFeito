@@ -4,6 +4,7 @@ import { useRouter, Link } from 'expo-router';
 import { supabase } from '../../lib/supabase';
 import { COLORS, AVATAR_COLORS } from '../../lib/constants';
 import Button from '../../components/Button';
+import { useTopPadding } from '../../components/useTopPadding';
 
 export default function SignupScreen() {
   const [email, setEmail] = useState('');
@@ -11,6 +12,7 @@ export default function SignupScreen() {
   const [fullName, setFullName] = useState('');
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const topPadding = useTopPadding(12);
 
   const handleSignup = async () => {
     if (!email || !password || !fullName) {
@@ -23,6 +25,7 @@ export default function SignupScreen() {
     const { data: authData, error: authError } = await supabase.auth.signUp({
       email: email.trim(),
       password,
+      options: { data: { full_name: fullName.trim() } },
     });
 
     if (authError) {
@@ -58,7 +61,7 @@ export default function SignupScreen() {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingTop: topPadding }]}>
         <View style={styles.content}>
           <View style={styles.header}>
             <Text style={styles.emoji}>✅</Text>

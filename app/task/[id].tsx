@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useTopPadding } from '../../components/useTopPadding';
 import * as ImagePicker from 'expo-image-picker';
-import { supabase } from '../../lib/supabase';
+import { sessionUserId, supabase } from '../../lib/supabase';
 import { COLORS } from '../../lib/constants';
 import { formatDateTime } from '../../lib/utils';
+import { base64ToBytes } from '../../lib/photo';
 import Card from '../../components/Card';
 import Avatar from '../../components/Avatar';
 import Button from '../../components/Button';
@@ -17,6 +19,7 @@ export default function TaskDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const router = useRouter();
+  const topPadding = useTopPadding(12);
 
   const loadData = async () => {
     if (!id) return;
@@ -58,36 +61,33 @@ export default function TaskDetailScreen() {
     }
 
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ['images'],
       allowsEditing: true,
       quality: 0.7,
+      base64: true,
     });
 
-    if (!result.canceled && result.assets[0]) {
-      await uploadPhoto(result.assets[0].uri);
+    if (!result.canceled && result.assets[0]?.base64) {
+      await uploadPhoto(result.assets[0].base64);
     }
   };
 
-  const uploadPhoto = async (uri: string) => {
+  const uploadPhoto = async (base64: string) => {
     if (!task) return;
 
     setUploading(true);
 
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
+    const userId = await sessionUserId();
+    if (!userId) {
       setUploading(false);
       return;
     }
 
-    const fileName = `${user.id}/${task.id}/${Date.now()}.jpg`;
-    
-    const response = await fetch(uri);
-    const blob = await response.blob();
-    const arrayBuffer = await blob.arrayBuffer();
+    const fileName = `${userId}/${task.id}/${Date.now()}.jpg`;
 
     const { error: uploadError } = await supabase.storage
       .from('task-photos')
-      .upload(fileName, arrayBuffer, {
+      .upload(fileName, base64ToBytes(base64), {
         contentType: 'image/jpeg',
       });
 
@@ -112,6 +112,55 @@ export default function TaskDetailScreen() {
     }
   };
 
+  const handleUncomplete = () => {
+    if (!task) return;
+    Alert.alert('Marcar como não feita', 'Os pontos dessa conclusão serão retirados.', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Desfazer',
+        style: 'destructive',
+        onPress: async () => {
+          const { error } = await supabase.rpc('uncomplete_task', { p_task_id: task.id });
+          if (error) {
+            Alert.alert('Erro', error.message || 'Não foi possível desfazer');
+            return;
+          }
+          loadData();
+        },
+      },
+    ]);
+  };
+
+  const runDelete = async (scope: 'one' | 'following', keepHistory: boolean) => {
+    if (!task) return;
+    const { error } = await supabase.rpc('delete_task', {
+      p_task_id: task.id,
+      p_scope: scope,
+      p_keep_history: keepHistory,
+    });
+    if (error) {
+      Alert.alert('Erro', error.message || 'Não foi possível excluir');
+      return;
+    }
+    router.back();
+  };
+
+  const chooseHistory = (scope: 'one' | 'following') => {
+    Alert.alert('Histórico', 'O que fazer com as vezes que essa tarefa já foi feita?', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Manter o histórico', onPress: () => runDelete(scope, true) },
+      { text: 'Apagar o histórico', style: 'destructive', onPress: () => runDelete(scope, false) },
+    ]);
+  };
+
+  const confirmDelete = () => {
+    Alert.alert('Excluir tarefa', 'Quais dias você quer excluir?', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Só esta', onPress: () => chooseHistory('one') },
+      { text: 'Esta e as próximas', onPress: () => chooseHistory('following') },
+    ]);
+  };
+
   if (loading || !task) {
     return (
       <View style={styles.container}>
@@ -123,7 +172,7 @@ export default function TaskDetailScreen() {
   const latestCompletion = completions[0];
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingTop: topPadding }]}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
           <Text style={styles.backText}>← Hoje</Text>
@@ -155,6 +204,7 @@ export default function TaskDetailScreen() {
             <Avatar
               name={task.completed_profile.full_name}
               color={task.completed_profile.avatar_color}
+              avatarPath={task.completed_profile.avatar_path}
               size={48}
             />
             <View style={styles.completionInfo}>
@@ -221,6 +271,21 @@ export default function TaskDetailScreen() {
           </View>
         </View>
       </Card>
+
+      {task.status === 'completed' && (
+        <Button
+          title="Marcar como não feita"
+          onPress={handleUncomplete}
+          style={styles.button}
+        />
+      )}
+
+      <Button
+        title="Excluir"
+        variant="secondary"
+        onPress={confirmDelete}
+        style={styles.button}
+      />
 
       {task.status === 'pending' && task.type === 'casa' && (
         <Button

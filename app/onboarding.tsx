@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
-import { supabase } from '../lib/supabase';
+import { sessionUserId, supabase } from '../lib/supabase';
 import { COLORS } from '../lib/constants';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import { useAuth } from '../contexts/AuthContext';
+import { useTopPadding } from '../components/useTopPadding';
 
 type ReminderTone = 'leve' | 'firme';
 
@@ -15,6 +16,7 @@ export default function OnboardingScreen() {
   const [reminderTone, setReminderTone] = useState<ReminderTone>('leve');
   const [loading, setLoading] = useState(false);
   const { refreshMembership } = useAuth();
+  const topPadding = useTopPadding(12);
 
   const handleCreateSpace = async () => {
     if (!spaceName.trim()) {
@@ -62,9 +64,9 @@ export default function OnboardingScreen() {
 
   const handleFinishOnboarding = async () => {
     setLoading(true);
-    const { data: { user } } = await supabase.auth.getUser();
+    const userId = await sessionUserId();
 
-    if (!user) {
+    if (!userId) {
       setLoading(false);
       return;
     }
@@ -72,7 +74,7 @@ export default function OnboardingScreen() {
     const { error } = await supabase
       .from('profiles')
       .update({ reminder_tone: reminderTone })
-      .eq('id', user.id);
+      .eq('id', userId);
 
     if (error) {
       setLoading(false);
@@ -88,7 +90,7 @@ export default function OnboardingScreen() {
   if (step === 'tone') {
     return (
       <View style={styles.container}>
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView contentContainerStyle={[styles.scrollContent, { paddingTop: topPadding }]}>
           <Text style={styles.title}>Tom dos lembretes</Text>
 
           <View style={styles.toneContainer}>
@@ -129,7 +131,7 @@ export default function OnboardingScreen() {
   if (step === 'create') {
     return (
       <View style={styles.container}>
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView contentContainerStyle={[styles.scrollContent, { paddingTop: topPadding }]}>
           <TouchableOpacity onPress={() => setStep('choice')} style={styles.backButton}>
             <Text style={styles.backText}>← Voltar</Text>
           </TouchableOpacity>
@@ -159,13 +161,13 @@ export default function OnboardingScreen() {
   if (step === 'join') {
     return (
       <View style={styles.container}>
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView contentContainerStyle={[styles.scrollContent, { paddingTop: topPadding }]}>
           <TouchableOpacity onPress={() => setStep('choice')} style={styles.backButton}>
             <Text style={styles.backText}>← Voltar</Text>
           </TouchableOpacity>
 
-          <Text style={styles.title}>Entrar num espaço da família</Text>
-          <Text style={styles.subtitle}>Use o link ou o código do convite</Text>
+          <Text style={styles.title}>Entrar com convite</Text>
+          <Text style={styles.subtitle}>Use o código que alguém te enviou</Text>
 
           <TextInput
             style={styles.input}
@@ -189,7 +191,7 @@ export default function OnboardingScreen() {
 
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingTop: topPadding }]}>
         <View style={styles.header}>
           <Text style={styles.emoji}>✅</Text>
           <Text style={styles.appName}>Tá Feito</Text>
@@ -213,8 +215,13 @@ export default function OnboardingScreen() {
 
         <TouchableOpacity onPress={() => setStep('join')}>
           <Card style={styles.optionCard}>
-            <Text style={styles.optionTitle}>Entrar num espaço da família</Text>
-            <Text style={styles.optionDescription}>Use o link ou o código do convite</Text>
+            <View style={styles.iconCircle}>
+              <Text style={styles.icon}>🔑</Text>
+            </View>
+            <View style={styles.optionContent}>
+              <Text style={styles.optionTitle}>Entrar com convite</Text>
+              <Text style={styles.optionDescription}>Use o código que alguém te enviou</Text>
+            </View>
           </Card>
         </TouchableOpacity>
       </ScrollView>
@@ -234,7 +241,7 @@ const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
     marginBottom: 32,
-    marginTop: 48,
+    marginTop: 8,
   },
   emoji: {
     fontSize: 56,

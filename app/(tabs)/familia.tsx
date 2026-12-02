@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Share, RefreshControl } from 'react-native';
-import { supabase } from '../../lib/supabase';
+import { useFocusEffect } from 'expo-router';
+import { sessionUserId, supabase } from '../../lib/supabase';
 import { COLORS } from '../../lib/constants';
 import { formatRelativeTime } from '../../lib/utils';
 import Card from '../../components/Card';
@@ -15,59 +16,55 @@ export default function FamiliaScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadData = async () => {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
+  const loadData = useCallback(async () => {
+    const userId = await sessionUserId();
+    if (!userId) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
 
     const { data: memberData } = await supabase
       .from('space_members')
-      .select('*')
-      .eq('user_id', user.id)
+      .select('space_id')
+      .eq('user_id', userId)
       .order('joined_at', { ascending: false })
       .limit(1)
       .single();
 
     if (memberData) {
-      const { data: spaceData } = await supabase
-        .from('spaces')
-        .select('*')
-        .eq('id', memberData.space_id)
-        .single();
+      const [spaceResult, membersResult, activityResult] = await Promise.all([
+        supabase.from('spaces').select('*').eq('id', memberData.space_id).single(),
+        supabase
+          .from('space_members')
+          .select('*, profile:profiles(*)')
+          .eq('space_id', memberData.space_id)
+          .order('points', { ascending: false }),
+        supabase
+          .from('activity')
+          .select('*, profile:profiles!activity_user_id_fkey(*), task:tasks(id, title)')
+          .eq('space_id', memberData.space_id)
+          .order('created_at', { ascending: false })
+          .limit(10),
+      ]);
 
-      if (spaceData) {
-        setSpace(spaceData);
+      if (spaceResult.data) setSpace(spaceResult.data);
+      if (membersResult.data) {
+        setMembers(membersResult.data);
+        setWeeklyRanking(membersResult.data);
       }
-
-      const { data: membersData } = await supabase
-        .from('space_members')
-        .select('*, profile:profiles(*)')
-        .eq('space_id', memberData.space_id)
-        .order('points', { ascending: false });
-
-      if (membersData) {
-        setMembers(membersData);
-        setWeeklyRanking(membersData);
-      }
-
-      const { data: activityData } = await supabase
-        .from('activity')
-        .select('*, profile:profiles(*), task:tasks(*)')
-        .eq('space_id', memberData.space_id)
-        .order('created_at', { ascending: false })
-        .limit(10);
-
-      if (activityData) {
-        setRecentActivity(activityData);
-      }
+      if (activityResult.data) setRecentActivity(activityResult.data);
     }
 
     setLoading(false);
     setRefreshing(false);
-  };
-
-  useEffect(() => {
-    loadData();
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
 
   const handleShare = async () => {
     if (!space) return;
@@ -116,6 +113,7 @@ export default function FamiliaScreen() {
             key={member.user_id}
             name={member.profile?.full_name || null}
             color={member.profile?.avatar_color}
+            avatarPath={member.profile?.avatar_path}
             size={56}
           />
         ))}
@@ -133,6 +131,7 @@ export default function FamiliaScreen() {
                 <Avatar
                   name={member.profile?.full_name || null}
                   color={member.profile?.avatar_color}
+                  avatarPath={member.profile?.avatar_path}
                   size={40}
                 />
                 <Text style={styles.rankingName}>
@@ -163,7 +162,7 @@ export default function FamiliaScreen() {
           {recentActivity.map(activity => (
             <View key={activity.id} style={styles.activityItem}>
               <Text style={styles.activityText}>
-                {activity.profile?.full_name?.split(' ')[0] || 'Alguém'}{' '}
+                {(activity.profile?.full_name?.trim().split(/\s+/)[0]) || 'Alguém'}{' '}
                 {activity.activity_type === 'task_completed' && activity.task
                   ? `fez ${activity.task.title.toLowerCase()}`
                   : 'completou uma tarefa'}

@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Alert } from 'react-native';
-import { useRouter } from 'expo-router';
-import { supabase } from '../../lib/supabase';
+import { useNavigation, useRouter } from 'expo-router';
+import { sessionUserId, supabase } from '../../lib/supabase';
 import { COLORS } from '../../lib/constants';
-import { formatDate, formatTime, isOverdue } from '../../lib/utils';
+import { formatDate, formatTime, isOnSaoPauloDay, isOverdue, saoPauloDayLabel, saoPauloDayRange } from '../../lib/utils';
 import Card from '../../components/Card';
 import Avatar from '../../components/Avatar';
 import type { Task, SpaceMember, Profile } from '../../lib/types';
@@ -13,58 +13,54 @@ export default function HojeScreen() {
   const [spaceMember, setSpaceMember] = useState<SpaceMember | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [dayOffset, setDayOffset] = useState(0);
   const router = useRouter();
+  const navigation = useNavigation();
+  const firstName = spaceMember?.profile?.full_name?.trim().split(/\s+/)[0];
+  const greeting = firstName ? `Olá ${firstName}` : 'Olá';
+
+  useLayoutEffect(() => {
+    navigation.setOptions({ headerTitle: greeting });
+  }, [navigation, greeting]);
 
   const loadData = async () => {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
+    const userId = await sessionUserId();
+    if (!userId) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
 
     const { data: memberData } = await supabase
       .from('space_members')
       .select('*, profile:profiles(*)')
-      .eq('user_id', user.id)
+      .eq('user_id', userId)
       .order('joined_at', { ascending: false })
       .limit(1)
       .single();
 
-    if (memberData) {
-      setSpaceMember(memberData);
+    if (!memberData) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
 
-      // Fetch pending tasks
-      const { data: tasksData } = await supabase
-        .from('tasks')
-        .select('*, assigned_profile:profiles!tasks_assigned_to_fkey(*), completed_profile:profiles!tasks_completed_by_fkey(*)')
-        .eq('space_id', memberData.space_id)
-        .eq('status', 'pending')
-        .order('due_date', { ascending: true });
+    setSpaceMember(memberData);
 
-      if (tasksData) {
-        setTasks(tasksData);
-      }
+    const { data: tasksData } = await supabase
+      .from('tasks')
+      .select('*, assigned_profile:profiles!tasks_assigned_to_fkey(*), completed_profile:profiles!tasks_completed_by_fkey(*)')
+      .eq('space_id', memberData.space_id)
+      .in('status', ['pending', 'completed'])
+      .order('due_date', { ascending: true });
 
-      // P1-8: Count today's completed tasks (device local timezone)
-      // This uses the user's device timezone, which is appropriate for mobile UI
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      const todayEnd = new Date();
-      todayEnd.setHours(23, 59, 59, 999);
-
-      const { count } = await supabase
-        .from('task_completions')
-        .select('*', { count: 'exact', head: true })
-        .eq('space_id', memberData.space_id)
-        .eq('completed_by', user.id)
-        .gte('completed_at', todayStart.toISOString())
-        .lte('completed_at', todayEnd.toISOString());
-
-      setCompletedToday(count || 0);
+    if (tasksData) {
+      setTasks(tasksData);
     }
 
     setLoading(false);
     setRefreshing(false);
   };
-
-  const [completedToday, setCompletedToday] = useState(0);
 
   useEffect(() => {
     loadData();
@@ -84,13 +80,44 @@ export default function HojeScreen() {
     }
   };
 
+  const handleUndoTask = (taskId: string) => {
+    Alert.alert('Marcar como não feita', 'Os pontos dessa conclusão serão retirados.', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Desfazer',
+        style: 'destructive',
+        onPress: async () => {
+          const { error } = await supabase.rpc('uncomplete_task', { p_task_id: taskId });
+          if (error) {
+            Alert.alert('Erro', error.message || 'Não foi possível desfazer');
+            return;
+          }
+          loadData();
+        },
+      },
+    ]);
+  };
+
   const onRefresh = () => {
     setRefreshing(true);
     loadData();
   };
 
-  const overdueTasks = tasks.filter(t => t.due_date && isOverdue(t.due_date));
-  const todayTasks = tasks.filter(t => !t.due_date || !isOverdue(t.due_date));
+  const previousDaysLate = dayOffset === 0
+    ? tasks.filter(task => task.status === 'pending' && task.due_date && isOverdue(task.due_date) && !isOnSaoPauloDay(task.due_date, 0))
+    : [];
+  const pendingOnDay = tasks.filter(task => {
+    if (task.status !== 'pending') return false;
+    if (!task.due_date) return dayOffset === 0;
+    return isOnSaoPauloDay(task.due_date, dayOffset);
+  });
+  const completedOnDay = tasks.filter(task =>
+    task.status === 'completed' && !!task.completed_at && isOnSaoPauloDay(task.completed_at, dayOffset)
+  );
+  const dayTasks = [...pendingOnDay, ...completedOnDay];
+  const todayPending = tasks.filter(task => task.status === 'pending' && (!task.due_date || isOnSaoPauloDay(task.due_date, 0)));
+  const todayDone = tasks.filter(task => task.status === 'completed' && !!task.completed_at && isOnSaoPauloDay(task.completed_at, 0));
+  const feitosHoje = `${todayDone.length}/${todayPending.length + todayDone.length}`;
 
   if (loading) {
     return (
@@ -107,16 +134,32 @@ export default function HojeScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
     >
       <View style={styles.header}>
-        <Text style={styles.greeting}>Olá</Text>
-        <Text style={styles.subtitle}>Hoje</Text>
-        <Text style={styles.date}>{formatDate(new Date())}</Text>
-
-        <TouchableOpacity
-          style={styles.addButton}
-          onPress={() => router.push('/task/new')}
-        >
-          <Text style={styles.addButtonText}>+</Text>
-        </TouchableOpacity>
+        <View style={styles.dayRow}>
+          <View style={styles.addSpacer} />
+          <TouchableOpacity style={styles.dayButton} onPress={() => setDayOffset(current => current - 1)}>
+            <Text style={styles.dayButtonText}>‹</Text>
+          </TouchableOpacity>
+          <View style={styles.dayLabelWrap}>
+            <Text style={styles.subtitle}>{saoPauloDayLabel(dayOffset)}</Text>
+          </View>
+          <TouchableOpacity style={styles.dayButton} onPress={() => setDayOffset(current => current + 1)}>
+            <Text style={styles.dayButtonText}>›</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.addButton}
+            onPress={() => router.push('/task/new')}
+          >
+            <Text style={styles.addButtonText}>+</Text>
+          </TouchableOpacity>
+        </View>
+        <Text style={styles.date}>
+          {formatDate(new Date(saoPauloDayRange(dayOffset).start))}
+        </Text>
+        {dayOffset !== 0 ? (
+          <TouchableOpacity onPress={() => setDayOffset(0)}>
+            <Text style={styles.todayLink}>Voltar para hoje</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       <Card style={styles.statsCard}>
@@ -132,21 +175,22 @@ export default function HojeScreen() {
               <Text style={styles.statLabel}>sequência</Text>
             </View>
           </View>
-          <View style={styles.stat}>
-            <Text style={styles.statValue}>{completedToday}/{tasks.length}</Text>
+          <TouchableOpacity style={styles.stat} onPress={() => router.push('/historico')}>
+            <Text style={styles.statValue}>{feitosHoje}</Text>
             <Text style={styles.statLabel}>feitos hoje</Text>
-          </View>
+          </TouchableOpacity>
         </View>
       </Card>
 
-      {overdueTasks.length > 0 && (
+      {previousDaysLate.length > 0 && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Atrasadas</Text>
-          {overdueTasks.map(task => (
+          {previousDaysLate.map(task => (
             <TaskCard
               key={task.id}
               task={task}
               onComplete={handleCompleteTask}
+              onUndo={handleUndoTask}
               isOverdue
             />
           ))}
@@ -154,17 +198,21 @@ export default function HojeScreen() {
       )}
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Para hoje</Text>
-        {todayTasks.length === 0 ? (
+        <Text style={styles.sectionTitle}>{dayOffset === 0 ? 'Para hoje' : 'Neste dia'}</Text>
+        {dayTasks.length === 0 ? (
           <Card style={styles.emptyCard}>
-            <Text style={styles.emptyText}>Nenhuma tarefa para hoje 🎉</Text>
+            <Text style={styles.emptyText}>
+              {dayOffset === 0 ? 'Nenhuma tarefa para hoje 🎉' : 'Nenhuma tarefa neste dia'}
+            </Text>
           </Card>
         ) : (
-          todayTasks.map(task => (
+          dayTasks.map(task => (
             <TaskCard
               key={task.id}
               task={task}
               onComplete={handleCompleteTask}
+              onUndo={handleUndoTask}
+              isOverdue={task.status !== 'completed' && Boolean(task.due_date && isOverdue(task.due_date))}
             />
           ))
         )}
@@ -173,20 +221,27 @@ export default function HojeScreen() {
   );
 }
 
-function TaskCard({ task, onComplete, isOverdue = false }: { task: Task; onComplete: (id: string) => void; isOverdue?: boolean }) {
+function TaskCard({ task, onComplete, onUndo, isOverdue = false }: { task: Task; onComplete: (id: string) => void; onUndo: (id: string) => void; isOverdue?: boolean }) {
   const router = useRouter();
+  const done = task.status === 'completed';
   
   return (
     <TouchableOpacity onPress={() => router.push(`/task/${task.id}`)}>
-      <Card style={[styles.taskCard, isOverdue && styles.overdueCard]}>
+      <Card style={[styles.taskCard, isOverdue && styles.overdueCard, done && styles.doneCard]}>
         <View style={styles.taskHeader}>
-          <Text style={styles.taskTitle}>{task.title}</Text>
-          <TouchableOpacity
-            style={styles.completeButton}
-            onPress={() => onComplete(task.id)}
-          >
-            <Text style={styles.completeButtonText}>Fiz</Text>
-          </TouchableOpacity>
+          <Text style={[styles.taskTitle, done && styles.taskTitleDone]}>{task.title}</Text>
+          {done ? (
+            <TouchableOpacity style={styles.doneBadge} onPress={() => onUndo(task.id)}>
+              <Text style={styles.doneBadgeText}>✓</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={styles.completeButton}
+              onPress={() => onComplete(task.id)}
+            >
+              <Text style={styles.completeButtonText}>Fiz</Text>
+            </TouchableOpacity>
+          )}
         </View>
         
         <View style={styles.taskInfo}>
@@ -206,6 +261,7 @@ function TaskCard({ task, onComplete, isOverdue = false }: { task: Task; onCompl
                   name={task.assigned_profile.full_name}
                   size={32}
                   color={task.assigned_profile.avatar_color}
+                  avatarPath={task.assigned_profile.avatar_path}
                 />
                 <Text style={styles.assigneeName}>{task.assigned_profile.full_name}</Text>
               </>
@@ -251,26 +307,49 @@ const styles = StyleSheet.create({
   },
   header: {
     marginBottom: 16,
-    position: 'relative',
-  },
-  greeting: {
-    fontSize: 16,
-    color: COLORS.gray,
   },
   subtitle: {
-    fontSize: 32,
+    fontSize: 28,
     fontWeight: 'bold',
     color: COLORS.ink,
+    textAlign: 'center',
   },
   date: {
-    fontSize: 16,
+    fontSize: 14,
     color: COLORS.gray,
+    marginTop: 2,
+    textAlign: 'center',
+  },
+  dayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  addSpacer: {
+    width: 48,
+  },
+  dayButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayButtonText: {
+    fontSize: 32,
+    lineHeight: 36,
+    color: COLORS.ink,
+  },
+  dayLabelWrap: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  todayLink: {
     marginTop: 4,
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.primary,
+    textAlign: 'center',
   },
   addButton: {
-    position: 'absolute',
-    right: 0,
-    top: 0,
     width: 48,
     height: 48,
     borderRadius: 24,
@@ -336,6 +415,26 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
     flex: 1,
     marginRight: 12,
+  },
+  taskTitleDone: {
+    color: COLORS.gray,
+    textDecorationLine: 'line-through',
+  },
+  doneCard: {
+    opacity: 0.85,
+  },
+  doneBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: COLORS.success,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  doneBadgeText: {
+    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: '700',
   },
   completeButton: {
     backgroundColor: COLORS.primary,

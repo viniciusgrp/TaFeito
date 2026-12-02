@@ -39,33 +39,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    // Get initial session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      if (session) {
-        checkSpaceMembership(session.user.id).then(exists => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      setSession(nextSession);
+      if (!nextSession) {
+        setHasSpace(false);
+        setLoading(false);
+        return;
+      }
+      if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN') {
+        checkSpaceMembership(nextSession.user.id).then(exists => {
           setHasSpace(exists);
           setLoading(false);
         });
-      } else {
-        setHasSpace(false);
-        setLoading(false);
-      }
-    });
-
-    // Listen for auth changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      setSession(session);
-      if (session) {
-        const membershipExists = await checkSpaceMembership(session.user.id);
-        setHasSpace(membershipExists);
-      } else {
-        setHasSpace(false);
       }
     });
 
     return () => subscription.unsubscribe();
-  }, [session?.user?.id]);
+  }, []);
 
   return (
     <AuthContext.Provider value={{ session, loading, hasSpace, refreshMembership }}>

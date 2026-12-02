@@ -1,6 +1,6 @@
 export type ReminderTone = 'leve' | 'firme';
 export type TaskType = 'casa' | 'pessoal';
-export type TaskRecurrence = 'nao_repete' | 'diaria' | 'semanal';
+export type TaskRecurrence = 'nao_repete' | 'diaria' | 'semanal' | 'mensal' | 'personalizada';
 export type TaskPriority = 'baixa' | 'media' | 'alta';
 export type TaskStatus = 'pending' | 'completed' | 'skipped';
 export type SpaceRole = 'owner' | 'member';
@@ -11,6 +11,7 @@ export interface Profile {
   email: string;
   full_name: string | null;
   avatar_color: string;
+  avatar_path: string | null;
   reminder_tone: ReminderTone;
   reminder_enabled: boolean;
   nudge_when_late: boolean;
@@ -23,6 +24,9 @@ export interface Space {
   name: string;
   invite_code: string;
   owner_id: string;
+  points_baixa: number;
+  points_media: number;
+  points_alta: number;
   created_at: string;
   updated_at: string;
 }
@@ -49,13 +53,16 @@ export interface Task {
   anyone_can_complete: boolean;
   due_date: string | null;
   recurrence: TaskRecurrence;
+  recurrence_interval: number | null;
   priority: TaskPriority;
+  custom_points: number | null;
   reminder_time: string | null;
   reminder_enabled: boolean;
   status: TaskStatus;
   completed_at: string | null;
   completed_by: string | null;
   created_by: string;
+  parent_task_id: string | null;
   created_at: string;
   updated_at: string;
   assigned_profile?: Profile;
@@ -72,6 +79,7 @@ export interface TaskCompletion {
   was_on_time: boolean;
   completed_at: string;
   profile?: Profile;
+  task?: Pick<Task, 'id' | 'title' | 'type'>;
 }
 
 export interface Activity {
@@ -87,12 +95,17 @@ export interface Activity {
   task?: Task;
 }
 
+export type RewardLimitPeriod = 'nenhum' | 'semana' | 'mes';
+
 export interface Reward {
   id: string;
   space_id: string;
   title: string;
   description: string | null;
   cost: number;
+  max_redemptions: number | null;
+  period_limit: number | null;
+  limit_period: RewardLimitPeriod;
   created_by: string;
   is_active: boolean;
   created_at: string;

@@ -2,11 +2,15 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../../lib/constants';
+import { useTopPadding } from '../../components/useTopPadding';
 
 export default function TabLayout() {
+  const headerStatusBarHeight = useTopPadding(12);
+
   return (
     <Tabs
       screenOptions={{
+        headerStatusBarHeight,
         tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.gray,
         tabBarStyle: {
