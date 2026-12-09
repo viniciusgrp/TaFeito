@@ -5,6 +5,7 @@ import { useNavigation, useRouter } from 'expo-router';
 import { sessionUserId, supabase } from '../../lib/supabase';
 import { COLORS } from '../../lib/constants';
 import { confirmCompleteTask } from '../../lib/confirmComplete';
+import { syncNotifications } from '../../lib/notifications';
 import { listPendingTasks } from '../../lib/taskList';
 import { formatDate, formatTime, isOnSaoPauloDay, isOverdue, priorityLabel, saoPauloDayLabel, saoPauloDayRange } from '../../lib/utils';
 import Card from '../../components/Card';
@@ -77,6 +78,7 @@ export default function HojeScreen() {
       setTasks(tasksData);
     }
 
+    syncNotifications();
     setLoading(false);
     setRefreshing(false);
   };

@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTopPadding } from '../../components/useTopPadding';
 import * as ImagePicker from 'expo-image-picker';
 import { confirmCompleteTask } from '../../lib/confirmComplete';
+import { syncNotifications } from '../../lib/notifications';
 import { sessionUserId, supabase } from '../../lib/supabase';
 import { COLORS } from '../../lib/constants';
 import { formatDateTime } from '../../lib/utils';
@@ -120,6 +121,7 @@ export default function TaskDetailScreen() {
     if (completeError) {
       Alert.alert('Erro', completeError.message || 'Não foi possível completar a tarefa');
     } else if (completionId) {
+      syncNotifications();
       loadData();
     }
   };
@@ -137,6 +139,7 @@ export default function TaskDetailScreen() {
             Alert.alert('Erro', error.message || 'Não foi possível desfazer');
             return;
           }
+          syncNotifications();
           loadData();
         },
       },
@@ -154,6 +157,7 @@ export default function TaskDetailScreen() {
       Alert.alert('Erro', error.message || 'Não foi possível excluir');
       return;
     }
+    syncNotifications();
     router.back();
   };
 
