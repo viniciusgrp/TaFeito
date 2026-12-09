@@ -146,7 +146,7 @@ export default function EditTaskScreen() {
 
       if (error) {
         setSaving(false);
-        Alert.alert('Erro', 'Não foi possível atualizar a tarefa');
+        Alert.alert('Erro', error.message || 'Não foi possível atualizar a tarefa');
         return;
       }
 

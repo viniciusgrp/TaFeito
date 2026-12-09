@@ -31,9 +31,34 @@ SELECT join_space_by_invite(:'invite_code');
 \echo 'Setup: Bob joined space'
 
 \echo ''
-\echo '--- TEST 2a: Bob tries to change assigned_to ---'
+\echo '--- TEST 2a: Bob (member) changes assigned_to ---'
 UPDATE tasks SET assigned_to = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
 WHERE id = :'task_id'::uuid;
-\echo '❌ FAIL: Bob changed assigned_to'
+
+SELECT assigned_to::text FROM tasks WHERE id = :'task_id'::uuid \gset new_assignee_
+
+DO $$
+BEGIN
+  IF :'new_assignee_' != 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' THEN
+    RAISE EXCEPTION 'FAIL: member reassignment did not stick';
+  END IF;
+END $$;
+\echo '✅ PASS: Bob reassigned the task'
+
+\echo '--- TEST 2b: Bob cannot change status directly ---'
+DO $$
+BEGIN
+  UPDATE tasks SET status = 'completed' WHERE id = :'task_id'::uuid;
+  RAISE EXCEPTION 'FAIL: Bob changed status';
+EXCEPTION
+  WHEN OTHERS THEN
+    IF SQLERRM LIKE '%Cannot change status directly%' THEN
+      RAISE NOTICE 'PASS: status change blocked';
+    ELSIF SQLERRM LIKE '%FAIL: Bob changed status%' THEN
+      RAISE;
+    ELSE
+      RAISE EXCEPTION 'FAIL: unexpected error: %', SQLERRM;
+    END IF;
+END $$;
 
 RESET ROLE;

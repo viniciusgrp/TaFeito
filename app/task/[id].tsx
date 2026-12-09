@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, Alert } fr
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTopPadding } from '../../components/useTopPadding';
 import * as ImagePicker from 'expo-image-picker';
+import { confirmCompleteTask } from '../../lib/confirmComplete';
 import { sessionUserId, supabase } from '../../lib/supabase';
 import { COLORS } from '../../lib/constants';
 import { formatDateTime } from '../../lib/utils';
@@ -16,6 +17,7 @@ export default function TaskDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [task, setTask] = useState<Task | null>(null);
   const [completions, setCompletions] = useState<TaskCompletion[]>([]);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const router = useRouter();
@@ -23,6 +25,9 @@ export default function TaskDetailScreen() {
 
   const loadData = async () => {
     if (!id) return;
+
+    const userId = await sessionUserId();
+    setCurrentUserId(userId);
 
     const { data: taskData } = await supabase
       .from('tasks')
@@ -52,6 +57,13 @@ export default function TaskDetailScreen() {
   useEffect(() => {
     loadData();
   }, [id]);
+
+  const handleAddPhoto = () => {
+    if (!task) return;
+    confirmCompleteTask(task, currentUserId, () => {
+      handlePickImage();
+    });
+  };
 
   const handlePickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -291,7 +303,7 @@ export default function TaskDetailScreen() {
       {task.status === 'pending' && task.type === 'casa' && (
         <Button
           title="Adicionar foto"
-          onPress={handlePickImage}
+          onPress={handleAddPhoto}
           loading={uploading}
           style={styles.button}
         />
