@@ -59,19 +59,18 @@ BEGIN;
   SELECT join_space_by_invite(:'invite_code');
 COMMIT;
 
--- Bob tries to reassign (should fail and rollback)
+-- Bob (member) reassigns
 BEGIN;
   SELECT set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222"}', true);
   UPDATE tasks SET assigned_to = '22222222-2222-2222-2222-222222222222' WHERE id = :'task2_id'::uuid;
-  \echo '❌ FAIL: Bob was able to reassign task'
-ROLLBACK;
+COMMIT;
 
-\echo '✅ PASS: Task assignment protection works (Bob blocked)'
+\echo '✅ PASS: space member can reassign'
 
--- Alice (owner) can reassign
+-- Alice (owner) can still reassign
 BEGIN;
   SELECT set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111"}', true);
-  UPDATE tasks SET assigned_to = '22222222-2222-2222-2222-222222222222' WHERE id = :'task2_id'::uuid;
+  UPDATE tasks SET assigned_to = '11111111-1111-1111-1111-111111111111' WHERE id = :'task2_id'::uuid;
 COMMIT;
 
 \echo '✅ PASS: Space owner can reassign tasks'

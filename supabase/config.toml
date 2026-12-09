@@ -46,3 +46,8 @@ enable_confirmations = true
 [auth.email.template.confirmation]
 subject = "Confirme sua conta no Tá Feito"
 content_path = "./supabase/templates/confirmation.html"
+
+# The function checks x-push-secret or a user/service JWT itself.
+# A database webhook has no user JWT.
+[functions.notify-overtake]
+verify_jwt = false

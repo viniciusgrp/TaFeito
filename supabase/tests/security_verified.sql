@@ -37,7 +37,7 @@ GRANT EXECUTE ON FUNCTION is_space_member TO authenticated;
 GRANT EXECUTE ON FUNCTION get_user_space_ids TO authenticated;
 GRANT EXECUTE ON FUNCTION create_space TO authenticated;
 GRANT EXECUTE ON FUNCTION join_space_by_invite TO authenticated;
-GRANT EXECUTE ON FUNCTION complete_task TO authenticated;
+GRANT EXECUTE ON FUNCTION complete_task(UUID, TEXT) TO authenticated;
 
 -- Create test users as table owner
 INSERT INTO auth.users (id, email) VALUES 
@@ -100,22 +100,18 @@ SELECT invite_code FROM spaces WHERE id = :'alice_space'::uuid \gset
 SET request.jwt.claims = '{"sub":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","role":"authenticated"}';
 SELECT join_space_by_invite(:'invite_code');
 
--- Bob tries to change assigned_to (must fail even without GUC)
+-- Bob (member, not creator or owner) reassigns the task
+UPDATE tasks SET assigned_to = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+WHERE id = :'alice_task'::uuid;
+
+SELECT assigned_to::text FROM tasks WHERE id = :'alice_task'::uuid \gset bob_reassign_
+
 DO $$
 BEGIN
-  UPDATE tasks SET assigned_to = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
-  WHERE id = :'alice_task'::uuid;
-  
-  RAISE EXCEPTION '❌ TEST 2a FAILED: Bob reassigned task';
-EXCEPTION
-  WHEN OTHERS THEN
-    IF SQLERRM LIKE '%Only task creator or space owner can change assignment%' THEN
-      RAISE NOTICE '✅ TEST 2a PASSED: Task reassignment blocked';
-    ELSIF SQLERRM LIKE '%TEST 2a FAILED%' THEN
-      RAISE;
-    ELSE
-      RAISE EXCEPTION '❌ TEST 2a FAILED: Wrong error: %', SQLERRM;
-    END IF;
+  IF :'bob_reassign_' != 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' THEN
+    RAISE EXCEPTION '❌ TEST 2a FAILED: member could not reassign (got %)', :'bob_reassign_';
+  END IF;
+  RAISE NOTICE '✅ TEST 2a PASSED: space member can reassign';
 END $$;
 
 -- Bob tries to change status directly (must fail)
@@ -138,11 +134,11 @@ END $$;
 
 RESET ROLE;
 
-\echo '\n=== TEST 3: Bob tries anyone_can_complete farming ==='
+\echo '\n=== TEST 3: Member may reassign and complete; flag stays a normal field ==='
 
 SET ROLE authenticated;
 
--- Alice creates another task (not anyone_can_complete)
+-- Alice creates another task assigned only to herself
 SET request.jwt.claims = '{"sub":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","role":"authenticated"}';
 INSERT INTO tasks (space_id, title, type, assigned_to, anyone_can_complete, created_by)
 VALUES (:'alice_space'::uuid, 'Alice Task 2', 'casa', 
@@ -150,41 +146,40 @@ VALUES (:'alice_space'::uuid, 'Alice Task 2', 'casa',
         'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
 RETURNING id as alice_task2 \gset
 
--- Bob tries to flip anyone_can_complete then complete
+-- Bob (member) may mark it as anyone-can-complete
 SET request.jwt.claims = '{"sub":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","role":"authenticated"}';
+UPDATE tasks SET anyone_can_complete = true
+WHERE id = :'alice_task2'::uuid;
+
+SELECT anyone_can_complete::text FROM tasks WHERE id = :'alice_task2'::uuid \gset anyone_flag_
 
 DO $$
 BEGIN
-  UPDATE tasks SET anyone_can_complete = true
-  WHERE id = :'alice_task2'::uuid;
-  
-  RAISE EXCEPTION '❌ TEST 3a FAILED: Bob changed anyone_can_complete';
-EXCEPTION
-  WHEN OTHERS THEN
-    IF SQLERRM LIKE '%Only task creator or space owner can change anyone_can_complete%' THEN
-      RAISE NOTICE '✅ TEST 3a PASSED: anyone_can_complete change blocked';
-    ELSIF SQLERRM LIKE '%TEST 3a FAILED%' THEN
-      RAISE;
-    ELSE
-      RAISE EXCEPTION '❌ TEST 3a FAILED: Wrong error: %', SQLERRM;
-    END IF;
+  IF :'anyone_flag_' != 'true' THEN
+    RAISE EXCEPTION '❌ TEST 3a FAILED: member could not change anyone_can_complete';
+  END IF;
+  RAISE NOTICE '✅ TEST 3a PASSED: space member can change anyone_can_complete';
 END $$;
 
--- Bob tries to complete Alice's assigned task (must fail)
+-- And Bob can complete a task that is still assigned to Alice
+SET request.jwt.claims = '{"sub":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","role":"authenticated"}';
+INSERT INTO tasks (space_id, title, type, assigned_to, anyone_can_complete, created_by)
+VALUES (:'alice_space'::uuid, 'Alice Task 3', 'casa',
+        'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', false,
+        'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+RETURNING id as alice_task3 \gset
+
+SET request.jwt.claims = '{"sub":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","role":"authenticated"}';
+SELECT complete_task(:'alice_task3'::uuid);
+
+SELECT completed_by::text FROM tasks WHERE id = :'alice_task3'::uuid \gset task3_by_
+
 DO $$
 BEGIN
-  PERFORM complete_task(:'alice_task2'::uuid);
-  
-  RAISE EXCEPTION '❌ TEST 3b FAILED: Bob completed Alice-assigned task';
-EXCEPTION
-  WHEN OTHERS THEN
-    IF SQLERRM LIKE '%not authorized to complete%' THEN
-      RAISE NOTICE '✅ TEST 3b PASSED: Unauthorized completion blocked';
-    ELSIF SQLERRM LIKE '%TEST 3b FAILED%' THEN
-      RAISE;
-    ELSE
-      RAISE EXCEPTION '❌ TEST 3b FAILED: Wrong error: %', SQLERRM;
-    END IF;
+  IF :'task3_by_' != 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' THEN
+    RAISE EXCEPTION '❌ TEST 3b FAILED: member completion not attributed to Bob';
+  END IF;
+  RAISE NOTICE '✅ TEST 3b PASSED: member completed a task assigned to someone else';
 END $$;
 
 RESET ROLE;
@@ -332,9 +327,9 @@ RESET ROLE;
 \echo '  All Tests PASSED'
 \echo '========================================='
 \echo 'P0 fix verified: Trigger is INVOKER'
-\echo 'Task assignment: PROTECTED'
+\echo 'Task assignment: MEMBERS CAN REASSIGN'
 \echo 'Direct status change: BLOCKED'
-\echo 'anyone_can_complete farming: BLOCKED'
+\echo 'anyone_can_complete: MEMBERS CAN CHANGE'
 \echo 'Points manipulation: BLOCKED'
 \echo 'complete_task: WORKS and awards points'
 \echo 'RLS: ENFORCED'

@@ -103,22 +103,21 @@ RETURNING id as alice_task \gset
 SET request.jwt.claims = '{"sub":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","role":"authenticated"}';
 SELECT join_space_by_invite((SELECT invite_code FROM spaces WHERE id = :'alice_space'::uuid));
 
--- Bob tries to set GUC and change assignment
+-- A GUC must not be required, and must not bypass status protection.
+-- Bob is a member, so he can reassign. He still cannot set status directly.
 SELECT set_config('app.trusted_update', 'true', true);
+
+UPDATE tasks SET assigned_to = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+WHERE id = :'alice_task'::uuid;
+
+SELECT assigned_to::text FROM tasks WHERE id = :'alice_task'::uuid \gset reassigned_to_
 
 DO $$
 BEGIN
-  UPDATE tasks SET assigned_to = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
-  WHERE id = :'alice_task'::uuid;
-  
-  RAISE EXCEPTION '❌ FAIL: Bob reassigned task with GUC';
-EXCEPTION
-  WHEN OTHERS THEN
-    IF SQLERRM LIKE '%Only task creator or space owner can change assignment%' THEN
-      RAISE NOTICE '✅ PASS: Task assignment protected despite GUC';
-    ELSE
-      RAISE EXCEPTION '❌ FAIL: Wrong error: %', SQLERRM;
-    END IF;
+  IF :'reassigned_to_' != 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' THEN
+    RAISE EXCEPTION '❌ FAIL: member could not reassign';
+  END IF;
+  RAISE NOTICE '✅ PASS: space member can reassign';
 END $$;
 
 -- Bob tries to change status directly
@@ -249,7 +248,7 @@ END $$;
 
 RESET ROLE;
 
-\echo '\n=== TEST 6: Unauthorized complete blocked ==='
+\echo '\n=== TEST 6: Member can complete another member task; outsider cannot ==='
 
 SET ROLE authenticated;
 
@@ -261,17 +260,40 @@ VALUES (:'alice_space'::uuid, 'Alice Only', 'casa',
         'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
 RETURNING id as alice_only_task \gset
 
--- Bob tries to complete
+-- Bob (member) completes Alice's task
 SET request.jwt.claims = '{"sub":"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb","role":"authenticated"}';
+SELECT complete_task(:'alice_only_task'::uuid);
+
+SELECT completed_by::text FROM tasks WHERE id = :'alice_only_task'::uuid \gset completed_by_
 
 DO $$
 BEGIN
-  PERFORM complete_task(:'alice_only_task'::uuid);
-  RAISE EXCEPTION '❌ FAIL: Bob completed Alice-only task';
+  IF :'completed_by_' != 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' THEN
+    RAISE EXCEPTION '❌ FAIL: completion was not attributed to Bob';
+  END IF;
+  RAISE NOTICE '✅ PASS: member completed a task assigned to someone else';
+END $$;
+
+-- Charlie (not a member) cannot complete another task
+SET request.jwt.claims = '{"sub":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","role":"authenticated"}';
+INSERT INTO tasks (space_id, title, type, assigned_to, anyone_can_complete, created_by)
+VALUES (:'alice_space'::uuid, 'Still Alice', 'casa',
+        'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', false,
+        'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+RETURNING id as outsider_task \gset
+
+SET request.jwt.claims = '{"sub":"cccccccc-cccc-cccc-cccc-cccccccccccc","role":"authenticated"}';
+
+DO $$
+BEGIN
+  PERFORM complete_task(:'outsider_task'::uuid);
+  RAISE EXCEPTION '❌ FAIL: outsider completed a task';
 EXCEPTION
   WHEN OTHERS THEN
-    IF SQLERRM LIKE '%not authorized to complete%' THEN
-      RAISE NOTICE '✅ PASS: Unauthorized completion blocked';
+    IF SQLERRM LIKE '%não faz parte deste espaço%' THEN
+      RAISE NOTICE '✅ PASS: outsider cannot complete';
+    ELSIF SQLERRM LIKE '%FAIL: outsider completed a task%' THEN
+      RAISE;
     ELSE
       RAISE EXCEPTION '❌ FAIL: Wrong error: %', SQLERRM;
     END IF;

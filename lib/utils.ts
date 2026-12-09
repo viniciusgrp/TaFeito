@@ -31,9 +31,9 @@ export function formatRelativeTime(date: string | Date): string {
   return formatDistanceToNow(d, { addSuffix: true, locale: ptBR });
 }
 
-export function isOverdue(dueDate: string | null): boolean {
+export function isOverdue(dueDate: string | null, now = new Date()): boolean {
   if (!dueDate) return false;
-  return isBefore(parseISO(dueDate), new Date());
+  return isBefore(parseISO(dueDate), now);
 }
 
 export function getInitials(name: string | null): string {
@@ -65,9 +65,9 @@ export function saoPauloDayRange(dayOffset = 0, now = new Date()) {
   };
 }
 
-export function isOnSaoPauloDay(date: string | null, dayOffset: number) {
+export function isOnSaoPauloDay(date: string | null, dayOffset: number, now = new Date()) {
   if (!date) return false;
-  const { start, end } = saoPauloDayRange(dayOffset);
+  const { start, end } = saoPauloDayRange(dayOffset, now);
   const time = new Date(date).getTime();
   return time >= new Date(start).getTime() && time < new Date(end).getTime();
 }

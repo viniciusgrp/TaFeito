@@ -6,6 +6,7 @@ import { sessionUserId, supabase } from '../../../lib/supabase';
 import { COLORS, POINTS } from '../../../lib/constants';
 import { parseCustomPoints } from '../../../lib/points';
 import { recurrenceFields } from '../../../lib/recurrence';
+import { syncNotifications } from '../../../lib/notifications';
 import Button from '../../../components/Button';
 import Avatar from '../../../components/Avatar';
 import { useTopPadding } from '../../../components/useTopPadding';
@@ -146,7 +147,7 @@ export default function EditTaskScreen() {
 
       if (error) {
         setSaving(false);
-        Alert.alert('Erro', 'Não foi possível atualizar a tarefa');
+        Alert.alert('Erro', error.message || 'Não foi possível atualizar a tarefa');
         return;
       }
 
@@ -157,12 +158,14 @@ export default function EditTaskScreen() {
         });
         if (repeatError) {
           setSaving(false);
+          syncNotifications();
           Alert.alert('Erro', 'A tarefa foi salva, mas a repetição não foi atualizada');
           return;
         }
       }
 
       setSaving(false);
+      syncNotifications();
       router.back();
     };
 

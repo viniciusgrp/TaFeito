@@ -7,6 +7,7 @@ import { COLORS } from '../../lib/constants';
 import { base64ToBytes } from '../../lib/photo';
 import { startOfWeekSaoPauloIso } from '../../lib/points';
 import { evaluateAchievements } from '../../lib/achievements';
+import { clearNotificationsOnLogout, syncNotifications } from '../../lib/notifications';
 import Card from '../../components/Card';
 import Avatar from '../../components/Avatar';
 import type { Profile, Space, SpaceMember, ReminderTone } from '../../lib/types';
@@ -130,7 +131,9 @@ export default function PerfilScreen() {
 
     if (error) {
       Alert.alert('Erro', 'Não foi possível atualizar a configuração');
+      return;
     }
+    syncNotifications();
   };
 
   const handleUpdateTone = async (tone: ReminderTone) => {
@@ -146,7 +149,9 @@ export default function PerfilScreen() {
     if (error) {
       setProfile(current => current && previous ? { ...current, reminder_tone: previous } : current);
       Alert.alert('Erro', 'Não foi possível atualizar o tom');
+      return;
     }
+    syncNotifications();
   };
 
   const handlePickPhoto = async () => {
@@ -211,6 +216,7 @@ export default function PerfilScreen() {
           text: 'Sair',
           style: 'destructive',
           onPress: async () => {
+            await clearNotificationsOnLogout();
             await supabase.auth.signOut();
             router.replace('/auth/login');
           },

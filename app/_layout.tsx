@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, AppState } from 'react-native';
 import { Slot, useRouter, useSegments } from 'expo-router';
 import { isSupabaseConfigured } from '../lib/supabase';
+import { syncNotifications } from '../lib/notifications';
 import { COLORS } from '../lib/constants';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
@@ -39,6 +40,15 @@ function RootNavigator() {
       router.replace('/(tabs)');
     }
   }, [session, hasSpace, segments, loading]);
+
+  useEffect(() => {
+    if (!session || hasSpace !== true || !isSupabaseConfigured()) return;
+    syncNotifications();
+    const subscription = AppState.addEventListener('change', next => {
+      if (next === 'active') syncNotifications();
+    });
+    return () => subscription.remove();
+  }, [session, hasSpace]);
 
   if (!isSupabaseConfigured()) {
     return (

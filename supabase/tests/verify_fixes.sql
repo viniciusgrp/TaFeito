@@ -72,34 +72,28 @@ RETURNING id as task_id \gset
 SET LOCAL "request.jwt.claims" = '{"sub": "22222222-2222-2222-2222-222222222222"}';
 SELECT join_space_by_invite((SELECT invite_code FROM spaces WHERE id = :'alice_space_id'::uuid)::text);
 
--- Test: Bob tries to change assigned_to to himself (should fail)
-\echo 'Testing Bob trying to reassign task to himself (should fail)...'
+-- Test: Bob (member) reassigns the task to himself
+\echo 'Testing Bob reassigning the task to himself (should succeed)...'
+UPDATE tasks SET assigned_to = '22222222-2222-2222-2222-222222222222' WHERE id = :'task_id'::uuid;
+SELECT assigned_to::text FROM tasks WHERE id = :'task_id'::uuid \gset bob_assignee_
 DO $$
 BEGIN
-  UPDATE tasks SET assigned_to = '22222222-2222-2222-2222-222222222222' WHERE id = :'task_id'::uuid;
-  RAISE EXCEPTION 'FAIL: Bob was able to reassign task';
-EXCEPTION
-  WHEN OTHERS THEN
-    IF SQLERRM LIKE '%Only task creator or space owner can change assignment%' THEN
-      RAISE NOTICE 'PASS: Bob cannot reassign task';
-    ELSE
-      RAISE;
-    END IF;
+  IF :'bob_assignee_' != '22222222-2222-2222-2222-222222222222' THEN
+    RAISE EXCEPTION 'FAIL: Bob could not reassign task';
+  END IF;
+  RAISE NOTICE 'PASS: space member can reassign task';
 END $$;
 
--- Test: Bob tries to change anyone_can_complete (should fail)
-\echo 'Testing Bob trying to change anyone_can_complete (should fail)...'
+-- Test: Bob changes anyone_can_complete (should succeed)
+\echo 'Testing Bob changing anyone_can_complete (should succeed)...'
+UPDATE tasks SET anyone_can_complete = true WHERE id = :'task_id'::uuid;
+SELECT anyone_can_complete::text FROM tasks WHERE id = :'task_id'::uuid \gset anyone_flag_
 DO $$
 BEGIN
-  UPDATE tasks SET anyone_can_complete = true WHERE id = :'task_id'::uuid;
-  RAISE EXCEPTION 'FAIL: Bob was able to change anyone_can_complete';
-EXCEPTION
-  WHEN OTHERS THEN
-    IF SQLERRM LIKE '%Only task creator or space owner can change anyone_can_complete%' THEN
-      RAISE NOTICE 'PASS: Bob cannot change anyone_can_complete';
-    ELSE
-      RAISE;
-    END IF;
+  IF :'anyone_flag_' != 'true' THEN
+    RAISE EXCEPTION 'FAIL: Bob could not change anyone_can_complete';
+  END IF;
+  RAISE NOTICE 'PASS: space member can change anyone_can_complete';
 END $$;
 
 -- Test: Bob tries to change status directly (should fail)

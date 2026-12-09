@@ -6,6 +6,7 @@ import { sessionUserId, supabase } from '../../lib/supabase';
 import { COLORS, POINTS } from '../../lib/constants';
 import { parseCustomPoints } from '../../lib/points';
 import { recurrenceFields } from '../../lib/recurrence';
+import { syncNotifications } from '../../lib/notifications';
 import Button from '../../components/Button';
 import Avatar from '../../components/Avatar';
 import { useTopPadding } from '../../components/useTopPadding';
@@ -140,6 +141,7 @@ export default function NewTaskScreen() {
       });
       if (repeatError) {
         setLoading(false);
+        syncNotifications();
         Alert.alert('Tarefa criada', 'A tarefa foi salva, mas os próximos dias não foram gerados');
         router.back();
         return;
@@ -151,6 +153,7 @@ export default function NewTaskScreen() {
     if (error) {
       Alert.alert('Erro', 'Não foi possível criar a tarefa');
     } else {
+      syncNotifications();
       router.back();
     }
   };

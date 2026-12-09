@@ -4,6 +4,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation, useRouter } from 'expo-router';
 import { sessionUserId, supabase } from '../../lib/supabase';
 import { COLORS } from '../../lib/constants';
+import { confirmCompleteTask } from '../../lib/confirmComplete';
+import { syncNotifications } from '../../lib/notifications';
+import { listPendingTasks } from '../../lib/taskList';
 import { formatDate, formatTime, isOnSaoPauloDay, isOverdue, priorityLabel, saoPauloDayLabel, saoPauloDayRange } from '../../lib/utils';
 import Card from '../../components/Card';
 import Avatar from '../../components/Avatar';
@@ -75,6 +78,7 @@ export default function HojeScreen() {
       setTasks(tasksData);
     }
 
+    syncNotifications();
     setLoading(false);
     setRefreshing(false);
   };
@@ -82,6 +86,12 @@ export default function HojeScreen() {
   useEffect(() => {
     loadData();
   }, []);
+
+  const requestComplete = (taskId: string) => {
+    const task = tasks.find(item => item.id === taskId);
+    if (!task) return;
+    confirmCompleteTask(task, spaceMember?.user_id, () => handleCompleteTask(taskId));
+  };
 
   const handleCompleteTask = async (taskId: string) => {
     const { data: completionId, error } = await supabase
@@ -130,21 +140,19 @@ export default function HojeScreen() {
     loadData();
   };
 
-  const overdue = tasks.filter(task =>
+  const { overdue, hiddenPendingIds } = listPendingTasks(tasks, dismissedOverdue);
+  const todayPending = tasks.filter(task =>
     task.status === 'pending'
-    && !!task.due_date
-    && isOverdue(task.due_date)
-    && !isOnSaoPauloDay(task.due_date, 0)
-    && !dismissedOverdue.includes(task.id)
+    && (!task.due_date || isOnSaoPauloDay(task.due_date, 0))
+    && !hiddenPendingIds.has(task.id)
   );
-  const todayPending = tasks.filter(task => task.status === 'pending' && (!task.due_date || isOnSaoPauloDay(task.due_date, 0)));
   const todayDone = tasks.filter(task => task.status === 'completed' && !!task.completed_at && isOnSaoPauloDay(task.completed_at, 0));
   const feitosHoje = `${todayDone.length}/${todayPending.length + todayDone.length}`;
   const days = Array.from({ length: dayCount }, (_, offset) => offset);
 
   const tasksForDay = (offset: number) => {
     const pending = tasks.filter(task => {
-      if (task.status !== 'pending') return false;
+      if (task.status !== 'pending' || hiddenPendingIds.has(task.id)) return false;
       if (!task.due_date) return offset === 0;
       return isOnSaoPauloDay(task.due_date, offset);
     });
@@ -217,7 +225,7 @@ export default function HojeScreen() {
                 <TaskCard
                   key={task.id}
                   task={task}
-                  onComplete={handleCompleteTask}
+                  onComplete={requestComplete}
                   onUndo={handleUndoTask}
                   onDismiss={() => dismissOverdue(task.id)}
                   isOverdue
@@ -240,7 +248,7 @@ export default function HojeScreen() {
                 <TaskCard
                   key={task.id}
                   task={task}
-                  onComplete={handleCompleteTask}
+                  onComplete={requestComplete}
                   onUndo={handleUndoTask}
                   isOverdue={task.status !== 'completed' && Boolean(task.due_date && isOverdue(task.due_date))}
                 />
@@ -268,7 +276,7 @@ function TaskCard({
 }) {
   const router = useRouter();
   const done = task.status === 'completed';
-  const completedBy = done && task.anyone_can_complete ? task.completed_profile : null;
+  const completedBy = done ? task.completed_profile : null;
 
   return (
     <TouchableOpacity onPress={() => router.push(`/task/${task.id}`)}>

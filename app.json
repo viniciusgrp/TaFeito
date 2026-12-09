@@ -19,7 +19,12 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.vinicius.tafeito"
+      "package": "com.vinicius.tafeito",
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.RECEIVE_BOOT_COMPLETED"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -29,7 +34,8 @@
       [
         "expo-notifications",
         {
-          "color": "#E25B45"
+          "color": "#E25B45",
+          "defaultChannel": "ranking"
         }
       ]
     ],
